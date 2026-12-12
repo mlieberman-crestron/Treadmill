@@ -14,10 +14,12 @@ namespace Treadmill.Core.Tests
         public void EagleRidge_HasExpectedShape()
         {
             RouteProfile r = RouteLibrary.EagleRidge();
-            Assert.That(r.LengthM, Is.EqualTo(3000).Within(1e-6));
+            Assert.That(r.LengthM, Is.EqualTo(3300).Within(1e-6));
+            Assert.That(r.SegmentAt(0).Name, Is.EqualTo("Warm-up"));
+            Assert.That(r.GradePercentAt(100), Is.EqualTo(0).Within(1e-9));
             Assert.That(r.TotalAscentM, Is.InRange(180, 200));
             Assert.That(r.ElevationGainAt(r.LengthM), Is.EqualTo(r.TotalAscentM).Within(1e-6));
-            Assert.That(r.SegmentAt(1500).Name, Is.EqualTo("Saddle traverse"));
+            Assert.That(r.SegmentAt(1800).Name, Is.EqualTo("Saddle traverse"));
             for (double d = 0; d < r.LengthM - 5; d += 5)
             {
                 Assert.That(r.GradePercentAt(d), Is.InRange(0, 14.01));
@@ -122,7 +124,7 @@ namespace Treadmill.Core.Tests
             Assert.That(maxIncline, Is.EqualTo(14.0).Within(0.01));
             Assert.That(worstLag, Is.LessThan(4.0), "deck should stay close to the trail grade");
             Assert.That(session.ClimbedM, Is.EqualTo(route.TotalAscentM).Within(12));
-            Assert.That(session.MovingTimeS, Is.EqualTo(3000 / (5.0 / 3.6)).Within(30));
+            Assert.That(session.MovingTimeS, Is.EqualTo(3300 / (5.0 / 3.6)).Within(30));
             Assert.That(session.EnergyKcal, Is.GreaterThan(150));
         }
 
@@ -131,14 +133,20 @@ namespace Treadmill.Core.Tests
         {
             RouteProfile route = RouteLibrary.EagleRidge();
             Assert.That(PaceCoach.CueFor(route, 10, 0).Kind, Is.EqualTo(PaceCueKind.StartBelt));
-            Assert.That(PaceCoach.CueFor(route, 100, 5.1).Kind, Is.EqualTo(PaceCueKind.OnPace));
-            Assert.That(PaceCoach.CueFor(route, 100, 3.0).Kind, Is.EqualTo(PaceCueKind.SpeedUp));
-            Assert.That(PaceCoach.CueFor(route, 100, 6.5).Kind, Is.EqualTo(PaceCueKind.SlowDown));
-            PaceCue up = PaceCoach.CueFor(route, 920, 5.2); // 30 m before Switchbacks
+            Assert.That(PaceCoach.CueFor(route, 10, 0).TargetSpeedKmh, Is.EqualTo(3.4), "warm-up pace");
+            Assert.That(PaceCoach.CueFor(route, 400, 5.1).Kind, Is.EqualTo(PaceCueKind.OnPace));
+            Assert.That(PaceCoach.CueFor(route, 400, 3.0).Kind, Is.EqualTo(PaceCueKind.SpeedUp));
+            Assert.That(PaceCoach.CueFor(route, 400, 6.5).Kind, Is.EqualTo(PaceCueKind.SlowDown));
+            PaceCue up = PaceCoach.CueFor(route, 1220, 5.2); // 30 m before Switchbacks
             Assert.That(up.Kind, Is.EqualTo(PaceCueKind.Upcoming));
             Assert.That(up.SegmentName, Is.EqualTo("Switchbacks"));
             Assert.That(up.TargetSpeedKmh, Is.EqualTo(4.2));
             Assert.That(up.InMetres, Is.EqualTo(30).Within(1e-6));
+
+            // Scaled to a 2.5 mph (4.0 km/h) walker: flat is 4.0 km/h, the warm-up 2.7 km/h.
+            Assert.That(PaceCoach.CueFor(route, 400, 4.0, 0.8).Kind, Is.EqualTo(PaceCueKind.OnPace));
+            Assert.That(PaceCoach.CueFor(route, 400, 5.0, 0.8).Kind, Is.EqualTo(PaceCueKind.SlowDown));
+            Assert.That(PaceCoach.CueFor(route, 10, 0, 0.8).TargetSpeedKmh, Is.EqualTo(2.72).Within(1e-9));
         }
 
         [Test]

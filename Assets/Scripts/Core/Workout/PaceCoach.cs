@@ -34,11 +34,13 @@ namespace Treadmill.Core.Workout
         public const double ToleranceKmh = 0.35;
         public const double HeadsUpM = 60;
 
-        public static PaceCue CueFor(RouteProfile route, double distanceM, double speedKmh)
+        /// <param name="paceScale">The user's flat walking pace divided by <see cref="RouteLibrary.ReferenceFlatSpeedKmh"/>.</param>
+        public static PaceCue CueFor(RouteProfile route, double distanceM, double speedKmh, double paceScale = 1.0)
         {
             int index = route.SegmentIndexAt(distanceM);
             RouteSegment seg = route.Segments[index];
-            var cue = new PaceCue { TargetSpeedKmh = seg.SuggestedSpeedKmh, SegmentName = seg.Name };
+            double target = seg.SuggestedSpeedKmh * paceScale;
+            var cue = new PaceCue { TargetSpeedKmh = target, SegmentName = seg.Name };
 
             if (speedKmh < 0.1)
             {
@@ -50,17 +52,18 @@ namespace Treadmill.Core.Workout
             {
                 RouteSegment next = route.Segments[index + 1];
                 double toNext = seg.EndM - distanceM;
-                if (toNext <= HeadsUpM && Math.Abs(next.SuggestedSpeedKmh - seg.SuggestedSpeedKmh) >= ToleranceKmh)
+                double nextTarget = next.SuggestedSpeedKmh * paceScale;
+                if (toNext <= HeadsUpM && Math.Abs(nextTarget - target) >= ToleranceKmh * 0.8)
                 {
                     cue.Kind = PaceCueKind.Upcoming;
-                    cue.TargetSpeedKmh = next.SuggestedSpeedKmh;
+                    cue.TargetSpeedKmh = nextTarget;
                     cue.InMetres = toNext;
                     cue.SegmentName = next.Name;
                     return cue;
                 }
             }
 
-            double diff = speedKmh - seg.SuggestedSpeedKmh;
+            double diff = speedKmh - target;
             cue.Kind = diff < -ToleranceKmh ? PaceCueKind.SpeedUp : diff > ToleranceKmh ? PaceCueKind.SlowDown : PaceCueKind.OnPace;
             return cue;
         }

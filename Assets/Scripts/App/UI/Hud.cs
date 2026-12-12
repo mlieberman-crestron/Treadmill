@@ -81,7 +81,7 @@ namespace Treadmill.App.UI
 
         void DrawMenu()
         {
-            float w = 700, h = 700, x = (width - w) / 2, y = (CanvasHeight - h) / 2;
+            float w = 700, h = 756, x = (width - w) / 2, y = (CanvasHeight - h) / 2;
             Box(new Rect(x, y, w, h), PanelStrong);
             Text(new Rect(x, y + 34, w, 70), app.Route.Name, 56, Color.white, TextAnchor.MiddleCenter, true);
             RouteProfile r = app.Route;
@@ -128,7 +128,7 @@ namespace Treadmill.App.UI
             }
 
             // settings rows
-            float sy = y + h - 190;
+            float sy = y + h - 246;
             Text(new Rect(x + 50, sy, 250, 40), "Incline strength", 24, Muted, TextAnchor.MiddleLeft, false);
             if (Button(new Rect(x + 300, sy, 56, 44), "–", new Color(0.3f, 0.34f, 0.4f), 28))
                 app.Incline.DifficultyScale = Mathf.Max(0.5f, (float)app.Incline.DifficultyScale - 0.1f);
@@ -144,6 +144,16 @@ namespace Treadmill.App.UI
             Text(new Rect(x + 360, sy, 110, 44), app.Incline.MaxInclinePercent.ToString("0") + "%", 28, Color.white, TextAnchor.MiddleCenter, true);
             if (Button(new Rect(x + 474, sy, 56, 44), "+", new Color(0.3f, 0.34f, 0.4f), 28))
                 app.Incline.MaxInclinePercent = Mathf.Min(15f, (float)app.Incline.MaxInclinePercent + 1f);
+
+            sy += 56;
+            Text(new Rect(x + 50, sy, 250, 40), "Your walking pace", 24, Muted, TextAnchor.MiddleLeft, false);
+            double paceUnit = app.Imperial ? Units.KmPerMile : 1.0;
+            double paceShown = System.Math.Round(app.WalkingPaceKmh / paceUnit, 1);
+            if (Button(new Rect(x + 300, sy, 56, 44), "–", new Color(0.3f, 0.34f, 0.4f), 28)) paceShown -= 0.1;
+            if (Button(new Rect(x + 474, sy, 56, 44), "+", new Color(0.3f, 0.34f, 0.4f), 28)) paceShown += 0.1;
+            app.WalkingPaceKmh = Mathf.Clamp((float)(paceShown * paceUnit), 2.4f, 7.2f);
+            Text(new Rect(x + 360, sy, 110, 44), Units.Speed(app.WalkingPaceKmh, app.Imperial), 28, Color.white, TextAnchor.MiddleCenter, true);
+            Text(new Rect(x + 540, sy, 150, 44), Units.SpeedUnit(app.Imperial) + " on the flat", 20, Muted, TextAnchor.MiddleLeft, false);
 
             sy += 56;
             Text(new Rect(x + 50, sy, 250, 40), "Units", 24, Muted, TextAnchor.MiddleLeft, false);
@@ -261,7 +271,7 @@ namespace Treadmill.App.UI
             {
                 case PaceCueKind.StartBelt:
                     title = "Start the belt when you're ready";
-                    detail = "Set about " + target + " on the treadmill";
+                    detail = "Begin around " + target + " to warm up";
                     color = Accent;
                     break;
                 case PaceCueKind.SpeedUp:
@@ -430,7 +440,7 @@ namespace Treadmill.App.UI
 
         double StartSpeedKmh()
         {
-            return app.Imperial ? 3.0 * Units.KmPerMile : 5.0;
+            return app.Imperial ? 2.0 * Units.KmPerMile : 3.0;
         }
 
         // ---------- drawing helpers ----------

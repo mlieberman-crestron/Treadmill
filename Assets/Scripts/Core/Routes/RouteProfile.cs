@@ -118,11 +118,19 @@ namespace Treadmill.Core.Routes
 
     public static class RouteLibrary
     {
-        /// <summary>The first route: 3 km to a summit with about 190 m of climbing.</summary>
+        /// <summary>Speed the segment speeds are written against: a flat stretch at an easy walk, km/h.</summary>
+        public const double ReferenceFlatSpeedKmh = 5.0;
+
+        /// <summary>
+        /// The first route: a flat 300 m warm-up, then 3 km to a summit with about 190 m of climbing.
+        /// Segment speeds are relative; the app scales them to the user's own walking pace.
+        /// </summary>
         public static RouteProfile EagleRidge()
         {
             return new RouteProfile("Eagle Ridge Summit", 1450, new List<RouteSegment>
             {
+                new RouteSegment("Warm-up", 150, 0.0, 3.4),
+                new RouteSegment("Easy start", 150, 0.0, 4.2),
                 new RouteSegment("Trailhead meadow", 300, 1.0, 5.0),
                 new RouteSegment("Pine forest climb", 400, 5.0, 4.8),
                 new RouteSegment("Creek flat", 250, 1.5, 5.2),
