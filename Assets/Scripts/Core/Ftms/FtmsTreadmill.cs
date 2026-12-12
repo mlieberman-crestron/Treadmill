@@ -10,7 +10,9 @@ namespace Treadmill.Core.Ftms
     /// </summary>
     public sealed class FtmsTreadmill
     {
-        const double CommandTimeoutS = 4.0;
+        // The Spirit XT385 acts on Set Target Inclination but sends no indication for it,
+        // so an unanswered command is normal there and must not hold the queue for long.
+        const double CommandTimeoutS = 2.0;
         const int MaxLogLines = 60;
 
         readonly IFtmsTransport transport;
@@ -85,7 +87,7 @@ namespace Treadmill.Core.Ftms
                 inFlightAge += dt;
                 if (inFlightAge > CommandTimeoutS)
                 {
-                    AddLog("!! no reply to " + Hex.ToHex(inFlight));
+                    AddLog("   (no confirmation for " + Hex.ToHex(inFlight) + ")");
                     inFlight = null;
                 }
             }

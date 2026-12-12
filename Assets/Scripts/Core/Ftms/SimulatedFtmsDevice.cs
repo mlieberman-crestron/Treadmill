@@ -8,6 +8,7 @@ namespace Treadmill.Core.Ftms
     /// Spirit XT385 did in the nRF Connect test:
     ///  - Treadmill Data carries speed, distance, incline, elevation gain, energy and elapsed time.
     ///  - Request Control then Set Target Inclination moves the deck, but only while the belt runs.
+    ///  - A successful Set Target Inclination gets no indication back (seen in the first live run).
     ///  - Set Target Speed is answered with success and then ignored.
     /// Belt speed is set by the "person on the treadmill" through <see cref="UserSetSpeed"/>.
     /// </summary>
@@ -102,7 +103,9 @@ namespace Treadmill.Core.Ftms
                         {
                             // Like the real deck: only moves while the belt is running.
                             if (beltSpeed > 0.05 || userSpeed > 0) targetIncline = inclineRange.Quantize(pct);
-                            result = FtmsResult.Success;
+                            // The real XT385 moves the deck but sends no indication for this
+                            // command (seen in the first live test), so neither does the simulator.
+                            return;
                         }
                     }
                     break;

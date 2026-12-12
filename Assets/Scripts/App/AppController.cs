@@ -119,6 +119,8 @@ namespace Treadmill.App
         {
             if (e.Kind == FtmsStatusKind.TargetInclineChanged) Incline.OnTreadmillTargetChanged(e.Value);
             if (e.Kind == FtmsStatusKind.ControlPermissionLost || e.Kind == FtmsStatusKind.Reset) Incline.Forget();
+            // After a pause or stop the deck may have dropped, so send the incline afresh once the belt runs again.
+            if (e.Kind == FtmsStatusKind.StartedOrResumed || e.Kind == FtmsStatusKind.PausedByUser || e.Kind == FtmsStatusKind.StoppedByUser) Incline.Forget();
         }
 
         void OnCommandResult(byte opCode, FtmsResult result)

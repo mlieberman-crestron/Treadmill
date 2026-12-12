@@ -227,7 +227,9 @@ namespace Treadmill.App.UI
             Color inclineNoteColor = Muted;
             if (t != null && t.IsReady && inc.IsDriving && Mathf.Abs((float)(app.TargetInclinePercent - actual)) > 0.26f)
             {
-                inclineNote = (app.TargetInclinePercent > actual ? "▲ going to " : "▼ going to ") + app.TargetInclinePercent.ToString("0.0") + "%";
+                inclineNote = t.BeltRunning
+                    ? (app.TargetInclinePercent > actual ? "▲ going to " : "▼ going to ") + app.TargetInclinePercent.ToString("0.0") + "%"
+                    : app.TargetInclinePercent.ToString("0.0") + "% once the belt runs";
                 inclineNoteColor = Accent;
             }
             else if (inc.IsDriving) inclineNote = "trail " + app.Route.GradePercentAt(s.DistanceM).ToString("0") + "%";
