@@ -1,0 +1,31 @@
+# Unity
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+*.csproj
+*.sln
+*.user
+*.pidb
+*.pdb
+*.mdb
+.vs/
+.vscode/
+.idea/
+*.apk
+*.aab
+*.ipa
+crashlytics-build.properties
+
+# .NET test project
+!/tests/**/*.csproj
+/tests/**/bin/
+/tests/**/obj/
+
+# OS
+.DS_Store
+Thumbs.db
