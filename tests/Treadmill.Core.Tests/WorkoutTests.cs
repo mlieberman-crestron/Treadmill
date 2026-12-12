@@ -1,0 +1,153 @@
+using System;
+using NUnit.Framework;
+using Treadmill.Core.Ftms;
+using Treadmill.Core.Routes;
+using Treadmill.Core.Workout;
+
+namespace Treadmill.Core.Tests
+{
+    public class WorkoutTests
+    {
+        static readonly FtmsRange Xt385Incline = new FtmsRange(0, 15, 0.5);
+
+        [Test]
+        public void EagleRidge_HasExpectedShape()
+        {
+            RouteProfile r = RouteLibrary.EagleRidge();
+            Assert.That(r.LengthM, Is.EqualTo(3000).Within(1e-6));
+            Assert.That(r.TotalAscentM, Is.InRange(180, 200));
+            Assert.That(r.ElevationGainAt(r.LengthM), Is.EqualTo(r.TotalAscentM).Within(1e-6));
+            Assert.That(r.SegmentAt(1500).Name, Is.EqualTo("Saddle traverse"));
+            for (double d = 0; d < r.LengthM - 5; d += 5)
+            {
+                Assert.That(r.GradePercentAt(d), Is.InRange(0, 14.01));
+                // Smoothed: never more than about 1.5 % change per 5 m.
+                Assert.That(Math.Abs(r.GradePercentAt(d + 5) - r.GradePercentAt(d)), Is.LessThan(1.6).Or.EqualTo(0), "at " + d);
+            }
+        }
+
+        [Test]
+        public void Controller_QuantizesScalesAndCaps()
+        {
+            var c = new InclineController { DifficultyScale = 0.5, MaxInclinePercent = 4 };
+            Assert.That(c.Update(10, 9.2, 4.0, 0, Xt385Incline), Is.EqualTo(4.0)); // 4.6 capped to 4
+            c = new InclineController { DifficultyScale = 0.5 };
+            Assert.That(c.Update(10, 9.2, 4.0, 0, Xt385Incline), Is.EqualTo(4.5)); // 4.6 rounds to 4.5
+        }
+
+        [Test]
+        public void Controller_SendsNothingWhileBeltStopped_OrWhenOff()
+        {
+            var c = new InclineController();
+            Assert.That(c.Update(10, 8, 0.0, 0, Xt385Incline), Is.Null);
+            c.Enabled = false;
+            Assert.That(c.Update(20, 8, 5.0, 0, Xt385Incline), Is.Null);
+        }
+
+        [Test]
+        public void Controller_RateLimitsAndHasHysteresis()
+        {
+            var c = new InclineController();
+            Assert.That(c.Update(10, 5.0, 4, 0, Xt385Incline), Is.EqualTo(5.0));
+            Assert.That(c.Update(10.5, 9.0, 4, 0, Xt385Incline), Is.Null, "too soon after the last command");
+            Assert.That(c.Update(13, 5.3, 4, 5, Xt385Incline), Is.Null, "within hysteresis band");
+            Assert.That(c.Update(16, 5.4, 4, 5, Xt385Incline), Is.EqualTo(5.5));
+        }
+
+        [Test]
+        public void Controller_PausesWhenUserChangesInclineOnConsole()
+        {
+            var c = new InclineController();
+            Assert.That(c.Update(10, 5.0, 4, 0, Xt385Incline), Is.EqualTo(5.0));
+            c.OnTreadmillTargetChanged(5.0); // echo of our own command: fine
+            Assert.That(c.PausedByOverride, Is.False);
+            c.OnTreadmillTargetChanged(2.0); // user pressed the console keys
+            Assert.That(c.PausedByOverride, Is.True);
+            Assert.That(c.Update(30, 9.0, 4, 2, Xt385Incline), Is.Null);
+            c.Resume();
+            Assert.That(c.Update(40, 9.0, 4, 2, Xt385Incline), Is.EqualTo(9.0));
+        }
+
+        [Test]
+        public void Controller_ResendsThenFlagsUnresponsiveDeck()
+        {
+            var c = new InclineController();
+            Assert.That(c.Update(0, 5.0, 4, 0, Xt385Incline), Is.EqualTo(5.0));
+            Assert.That(c.Update(20, 5.0, 4, 0, Xt385Incline), Is.Null);
+            Assert.That(c.Update(26, 5.0, 4, 0, Xt385Incline), Is.EqualTo(5.0));
+            Assert.That(c.Update(52, 5.0, 4, 0, Xt385Incline), Is.EqualTo(5.0));
+            Assert.That(c.Update(78, 5.0, 4, 0, Xt385Incline), Is.Null);
+            Assert.That(c.NotResponding, Is.True);
+        }
+
+        [Test]
+        public void FullHikeOnSimulator_ReachesSummitAndDeckFollowsTrail()
+        {
+            RouteProfile route = RouteLibrary.EagleRidge();
+            var sim = new SimulatedFtmsDevice();
+            var t = new FtmsTreadmill(sim);
+            var session = new WorkoutSession(route);
+            var controller = new InclineController { MaxInclinePercent = 15 };
+            t.MachineStatus += e =>
+            {
+                if (e.Kind == FtmsStatusKind.TargetInclineChanged) controller.OnTreadmillTargetChanged(e.Value);
+            };
+            t.Connect();
+
+            const double dt = 0.1;
+            double now = 0, maxIncline = 0, worstLag = 0;
+            bool started = false;
+            while (!session.Finished && now < 3600)
+            {
+                now += dt;
+                t.Tick(dt);
+                if (t.IsReady && !started)
+                {
+                    sim.UserSetSpeed(5.0);
+                    started = true;
+                }
+                double speed = t.EffectiveSpeedKmh;
+                session.Update(dt, speed, t.InclinePercent, t.HasEnergy ? t.TotalEnergyKcal : -1);
+                double ahead = session.DistanceM + speed / 3.6 * 4;
+                double? cmd = controller.Update(now, route.GradePercentAt(ahead), speed, t.InclinePercent, t.InclineRange);
+                if (cmd.HasValue) t.SetTargetInclination(cmd.Value);
+                maxIncline = Math.Max(maxIncline, t.InclinePercent);
+                if (session.DistanceM > 100)
+                    worstLag = Math.Max(worstLag, Math.Abs(t.InclinePercent - route.GradePercentAt(session.DistanceM)));
+            }
+
+            Assert.That(session.Finished, Is.True);
+            Assert.That(controller.PausedByOverride, Is.False);
+            Assert.That(controller.NotResponding, Is.False);
+            Assert.That(maxIncline, Is.EqualTo(14.0).Within(0.01));
+            Assert.That(worstLag, Is.LessThan(4.0), "deck should stay close to the trail grade");
+            Assert.That(session.ClimbedM, Is.EqualTo(route.TotalAscentM).Within(12));
+            Assert.That(session.MovingTimeS, Is.EqualTo(3000 / (5.0 / 3.6)).Within(30));
+            Assert.That(session.EnergyKcal, Is.GreaterThan(150));
+        }
+
+        [Test]
+        public void PaceCoach_Cues()
+        {
+            RouteProfile route = RouteLibrary.EagleRidge();
+            Assert.That(PaceCoach.CueFor(route, 10, 0).Kind, Is.EqualTo(PaceCueKind.StartBelt));
+            Assert.That(PaceCoach.CueFor(route, 100, 5.1).Kind, Is.EqualTo(PaceCueKind.OnPace));
+            Assert.That(PaceCoach.CueFor(route, 100, 3.0).Kind, Is.EqualTo(PaceCueKind.SpeedUp));
+            Assert.That(PaceCoach.CueFor(route, 100, 6.5).Kind, Is.EqualTo(PaceCueKind.SlowDown));
+            PaceCue up = PaceCoach.CueFor(route, 920, 5.2); // 30 m before Switchbacks
+            Assert.That(up.Kind, Is.EqualTo(PaceCueKind.Upcoming));
+            Assert.That(up.SegmentName, Is.EqualTo("Switchbacks"));
+            Assert.That(up.TargetSpeedKmh, Is.EqualTo(4.2));
+            Assert.That(up.InMetres, Is.EqualTo(30).Within(1e-6));
+        }
+
+        [Test]
+        public void UnitsAndZones()
+        {
+            Assert.That(Units.Speed(4.83, true), Is.EqualTo("3.0"));
+            Assert.That(Units.Time(3725), Is.EqualTo("1:02:05"));
+            Assert.That(HeartRateZones.ZoneFor(130, 180), Is.EqualTo(3));
+            Assert.That(HeartRateZones.ZoneFor(0, 180), Is.EqualTo(0));
+        }
+    }
+}

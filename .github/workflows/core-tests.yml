@@ -1,0 +1,18 @@
+# Runs the engine-free logic tests (FTMS parsing, simulator, incline control,
+# route maths). Needs no Unity licence and no secrets.
+name: Core tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet test tests/Treadmill.Core.Tests
