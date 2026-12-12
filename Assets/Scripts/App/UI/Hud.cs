@@ -366,13 +366,12 @@ namespace Treadmill.App.UI
             if (app.Screen == AppScreen.Menu) y = 24;
             Box(new Rect(x, y, w, h), new Color(0.1f, 0.16f, 0.26f, 0.9f));
             Text(new Rect(x + 16, y + 8, w - 32, 28), "SIMULATED CONSOLE", 16, Muted, TextAnchor.MiddleLeft, true);
-            double stepKmh = imp ? 0.1 * Units.KmPerMile * 2 : 0.2;
             Text(new Rect(x + 16, y + 40, 120, 30), "Belt speed", 18, Muted, TextAnchor.MiddleLeft, false);
             Text(new Rect(x + 140, y + 40, w - 156, 30), Units.Speed(sim.UserSpeedKmh, imp) + " " + Units.SpeedUnit(imp), 22, Color.white, TextAnchor.MiddleRight, true);
-            if (Button(new Rect(x + 16, y + 76, 84, 60), "–", new Color(0.25f, 0.32f, 0.42f), 34)) sim.UserSetSpeed(sim.UserSpeedKmh - stepKmh < 0.5 ? 0 : sim.UserSpeedKmh - stepKmh);
+            if (Button(new Rect(x + 16, y + 76, 84, 60), "–", new Color(0.25f, 0.32f, 0.42f), 34)) NudgeSimSpeed(-1);
             if (Button(new Rect(x + 108, y + 76, 84, 60), sim.UserSpeedKmh > 0 ? "Stop" : "Start", sim.UserSpeedKmh > 0 ? new Color(0.6f, 0.25f, 0.2f) : new Color(0.2f, 0.5f, 0.3f), 22))
-                sim.UserSetSpeed(sim.UserSpeedKmh > 0 ? 0 : 4.8);
-            if (Button(new Rect(x + 200, y + 76, 84, 60), "+", new Color(0.25f, 0.32f, 0.42f), 34)) sim.UserSetSpeed(Mathf.Max(0.8f, (float)(sim.UserSpeedKmh + stepKmh)));
+                sim.UserSetSpeed(sim.UserSpeedKmh > 0 ? 0 : StartSpeedKmh());
+            if (Button(new Rect(x + 200, y + 76, 84, 60), "+", new Color(0.25f, 0.32f, 0.42f), 34)) NudgeSimSpeed(1);
 
             Text(new Rect(x + 16, y + 146, w - 32, 30), "Console incline keys (tests override)", 16, Muted, TextAnchor.MiddleLeft, false);
             if (Button(new Rect(x + 16, y + 178, 130, 50), "Incline –", new Color(0.25f, 0.32f, 0.42f), 20)) sim.UserSetIncline(sim.TargetInclinePercent - 0.5);
@@ -409,11 +408,27 @@ namespace Treadmill.App.UI
             Event e = Event.current;
             if (e.type != EventType.KeyDown || app.Simulator == null) return;
             var sim = app.Simulator;
-            if (e.keyCode == KeyCode.UpArrow) sim.UserSetSpeed(Mathf.Max(0.8f, (float)sim.UserSpeedKmh + 0.4f));
-            else if (e.keyCode == KeyCode.DownArrow) sim.UserSetSpeed(sim.UserSpeedKmh - 0.4 < 0.5 ? 0 : sim.UserSpeedKmh - 0.4);
-            else if (e.keyCode == KeyCode.Space) sim.UserSetSpeed(sim.UserSpeedKmh > 0 ? 0 : 4.8);
+            if (e.keyCode == KeyCode.UpArrow) NudgeSimSpeed(1);
+            else if (e.keyCode == KeyCode.DownArrow) NudgeSimSpeed(-1);
+            else if (e.keyCode == KeyCode.Space) sim.UserSetSpeed(sim.UserSpeedKmh > 0 ? 0 : StartSpeedKmh());
             else return;
             e.Use();
+        }
+
+        // The simulated console steps like a real one: 0.1 in whichever unit is shown,
+        // always landing on a round number so any cued speed can be matched exactly.
+        void NudgeSimSpeed(int steps)
+        {
+            var sim = app.Simulator;
+            double perUnit = app.Imperial ? Units.KmPerMile : 1.0;
+            double shown = System.Math.Round(sim.UserSpeedKmh / perUnit, 1) + steps * 0.1;
+            double kmh = System.Math.Round(shown, 1) * perUnit;
+            sim.UserSetSpeed(kmh < 0.5 ? (steps > 0 ? 0.5 : 0) : kmh);
+        }
+
+        double StartSpeedKmh()
+        {
+            return app.Imperial ? 3.0 * Units.KmPerMile : 5.0;
         }
 
         // ---------- drawing helpers ----------
