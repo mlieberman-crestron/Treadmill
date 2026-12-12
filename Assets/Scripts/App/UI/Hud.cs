@@ -124,7 +124,7 @@ namespace Treadmill.App.UI
                     if (Button(new Rect(x + 60, cy + 60, w - 120, 96), "Start hike", Good, 38)) app.StartHike();
                     Text(new Rect(x, cy + 160, w, 30), "You start the belt and set the speed. The app sets the incline.", 20, Muted, TextAnchor.MiddleCenter, false);
                 }
-                if (Button(new Rect(x + w - 220, y + h - 70, 170, 48), "Disconnect", new Color(0.35f, 0.38f, 0.42f), 20)) app.DisconnectTreadmill();
+                if (Button(new Rect(x + w - 190, y + h - 78, 140, 44), "Disconnect", new Color(0.35f, 0.38f, 0.42f), 20)) app.DisconnectTreadmill();
             }
 
             // settings rows
@@ -147,7 +147,7 @@ namespace Treadmill.App.UI
 
             sy += 56;
             Text(new Rect(x + 50, sy, 250, 40), "Units", 24, Muted, TextAnchor.MiddleLeft, false);
-            if (Button(new Rect(x + 300, sy, 230, 44), app.Imperial ? "mph · miles · feet" : "km/h · km · metres", new Color(0.3f, 0.34f, 0.4f), 20))
+            if (Button(new Rect(x + 300, sy, 190, 44), app.Imperial ? "mph · mi · ft" : "km/h · km · m", new Color(0.3f, 0.34f, 0.4f), 20))
                 app.Imperial = !app.Imperial;
         }
 
@@ -365,7 +365,7 @@ namespace Treadmill.App.UI
             float w = 300, h = 300, x = width - 24 - w, y = 230;
             if (app.Screen == AppScreen.Menu) y = 24;
             Box(new Rect(x, y, w, h), new Color(0.1f, 0.16f, 0.26f, 0.9f));
-            Text(new Rect(x + 16, y + 8, w - 32, 28), "SIMULATED TREADMILL CONSOLE", 16, Muted, TextAnchor.MiddleLeft, true);
+            Text(new Rect(x + 16, y + 8, w - 32, 28), "SIMULATED CONSOLE", 16, Muted, TextAnchor.MiddleLeft, true);
             double stepKmh = imp ? 0.1 * Units.KmPerMile * 2 : 0.2;
             Text(new Rect(x + 16, y + 40, 120, 30), "Belt speed", 18, Muted, TextAnchor.MiddleLeft, false);
             Text(new Rect(x + 140, y + 40, w - 156, 30), Units.Speed(sim.UserSpeedKmh, imp) + " " + Units.SpeedUnit(imp), 22, Color.white, TextAnchor.MiddleRight, true);
