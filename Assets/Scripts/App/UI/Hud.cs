@@ -21,6 +21,10 @@ namespace Treadmill.App.UI
         static readonly Color Good = new Color(0.36f, 0.82f, 0.48f);
         static readonly Color Warn = new Color(0.98f, 0.6f, 0.2f);
         static readonly Color Muted = new Color(0.72f, 0.78f, 0.84f);
+        static readonly Color[] BandColors =
+        {
+            new Color(0.5f, 0.72f, 0.95f), new Color(0.4f, 0.84f, 0.55f), new Color(0.98f, 0.76f, 0.26f), new Color(0.97f, 0.48f, 0.3f),
+        };
         static readonly Color[] ZoneColors =
         {
             new Color(0.6f, 0.65f, 0.7f), new Color(0.45f, 0.7f, 0.95f), new Color(0.36f, 0.82f, 0.48f),
@@ -81,7 +85,7 @@ namespace Treadmill.App.UI
 
         void DrawMenu()
         {
-            float w = 700, h = 756, x = (width - w) / 2, y = (CanvasHeight - h) / 2;
+            float w = 700, h = 830, x = (width - w) / 2, y = (CanvasHeight - h) / 2;
             Box(new Rect(x, y, w, h), PanelStrong);
             Text(new Rect(x, y + 34, w, 70), app.Route.Name, 56, Color.white, TextAnchor.MiddleCenter, true);
             RouteProfile r = app.Route;
@@ -128,7 +132,7 @@ namespace Treadmill.App.UI
             }
 
             // settings rows
-            float sy = y + h - 246;
+            float sy = y + h - 320;
             Text(new Rect(x + 50, sy, 250, 40), "Incline strength", 24, Muted, TextAnchor.MiddleLeft, false);
             if (Button(new Rect(x + 300, sy, 56, 44), "–", new Color(0.3f, 0.34f, 0.4f), 28))
                 app.Incline.DifficultyScale = Mathf.Max(0.5f, (float)app.Incline.DifficultyScale - 0.1f);
@@ -146,14 +150,25 @@ namespace Treadmill.App.UI
                 app.Incline.MaxInclinePercent = Mathf.Min(15f, (float)app.Incline.MaxInclinePercent + 1f);
 
             sy += 56;
-            Text(new Rect(x + 50, sy, 250, 40), "Your walking pace", 24, Muted, TextAnchor.MiddleLeft, false);
-            double paceUnit = app.Imperial ? Units.KmPerMile : 1.0;
-            double paceShown = System.Math.Round(app.WalkingPaceKmh / paceUnit, 1);
-            if (Button(new Rect(x + 300, sy, 56, 44), "–", new Color(0.3f, 0.34f, 0.4f), 28)) paceShown -= 0.1;
-            if (Button(new Rect(x + 474, sy, 56, 44), "+", new Color(0.3f, 0.34f, 0.4f), 28)) paceShown += 0.1;
-            app.WalkingPaceKmh = Mathf.Clamp((float)(paceShown * paceUnit), 2.4f, 7.2f);
-            Text(new Rect(x + 360, sy, 110, 44), Units.Speed(app.WalkingPaceKmh, app.Imperial), 28, Color.white, TextAnchor.MiddleCenter, true);
-            Text(new Rect(x + 540, sy, 150, 44), Units.SpeedUnit(app.Imperial) + " on the flat", 20, Muted, TextAnchor.MiddleLeft, false);
+            Text(new Rect(x + 50, sy, 250, 40), "Pace level", 24, Muted, TextAnchor.MiddleLeft, false);
+            if (Button(new Rect(x + 300, sy, 56, 44), "–", new Color(0.3f, 0.34f, 0.4f), 28)) app.PaceLevel = PaceLevels.Clamp(app.PaceLevel - 1);
+            Text(new Rect(x + 360, sy, 110, 44), app.PaceLevel + " / " + PaceLevels.Max, 28, Color.white, TextAnchor.MiddleCenter, true);
+            if (Button(new Rect(x + 474, sy, 56, 44), "+", new Color(0.3f, 0.34f, 0.4f), 28)) app.PaceLevel = PaceLevels.Clamp(app.PaceLevel + 1);
+            Text(new Rect(x + 540, sy, 150, 44), "sets the speeds", 20, Muted, TextAnchor.MiddleLeft, false);
+
+            // the four effort bands at this level
+            sy += 50;
+            float bw = (w - 100 - 18) / 4f;
+            for (int i = 0; i < 4; i++)
+            {
+                var band = (PaceBand)i;
+                Rect br = new Rect(x + 50 + i * (bw + 6), sy, bw, 68);
+                Box(br, new Color(1f, 1f, 1f, 0.06f));
+                Box(new Rect(br.x, br.y, br.width, 5), BandColors[i]);
+                Text(new Rect(br.x, br.y + 8, br.width, 28), PaceLevels.Name(band), 20, BandColors[i], TextAnchor.MiddleCenter, true);
+                Text(new Rect(br.x, br.y + 36, br.width, 26), PaceLevels.RangeText(app.PaceLevel, band, app.Imperial), 18, Color.white, TextAnchor.MiddleCenter, false);
+            }
+            sy += 18;
 
             sy += 56;
             Text(new Rect(x + 50, sy, 250, 40), "Units", 24, Muted, TextAnchor.MiddleLeft, false);
@@ -245,7 +260,7 @@ namespace Treadmill.App.UI
             else if (inc.IsDriving) inclineNote = "trail " + app.Route.GradePercentAt(s.DistanceM).ToString("0") + "%";
 
             Tile(new Rect(24, by, tw, bandH), "SPEED", Units.Speed(app.DisplaySpeedKmh, imp), Units.SpeedUnit(imp),
-                "aim for " + Units.Speed(app.Cue.TargetSpeedKmh, imp), Muted);
+                PaceLevels.Name(app.Cue.Band) + " " + Units.Speed(app.Cue.MinKmh, imp) + "–" + Units.Speed(app.Cue.MaxKmh, imp), BandColors[(int)app.Cue.Band]);
             Tile(new Rect(24 + (tw + gap), by, tw, bandH), "INCLINE", actual.ToString("0.0"), "%", inclineNote, inclineNoteColor);
             Tile(new Rect(24 + (tw + gap) * 2, by, tw, bandH), "DISTANCE", Units.Distance(s.DistanceM, imp), Units.DistanceUnit(imp),
                 Mathf.RoundToInt((float)s.Progress * 100) + "% of the route", Muted);
@@ -264,34 +279,35 @@ namespace Treadmill.App.UI
         {
             PaceCue cue = app.Cue;
             bool imp = app.Imperial;
-            string target = Units.Speed(cue.TargetSpeedKmh, imp) + " " + Units.SpeedUnit(imp);
+            string band = PaceLevels.Name(cue.Band);
+            string range = Units.Speed(cue.MinKmh, imp) + "–" + Units.Speed(cue.MaxKmh, imp) + " " + Units.SpeedUnit(imp);
             string title, detail;
             Color color;
             switch (cue.Kind)
             {
                 case PaceCueKind.StartBelt:
                     title = "Start the belt when you're ready";
-                    detail = "Begin around " + target + " to warm up";
+                    detail = band + ": " + range;
                     color = Accent;
                     break;
                 case PaceCueKind.SpeedUp:
-                    title = "Speed up to " + target;
-                    detail = cue.SegmentName;
+                    title = "Speed up to " + range;
+                    detail = band + " · " + cue.SegmentName;
                     color = Warn;
                     break;
                 case PaceCueKind.SlowDown:
-                    title = "Ease down to " + target;
-                    detail = cue.SegmentName;
+                    title = "Ease down to " + range;
+                    detail = band + " · " + cue.SegmentName;
                     color = Warn;
                     break;
                 case PaceCueKind.Upcoming:
                     title = cue.SegmentName + " in " + Units.ShortDistance(cue.InMetres, imp);
-                    detail = "Get ready to change to " + target;
+                    detail = "Next: " + band + ", " + range;
                     color = Accent;
                     break;
                 default:
                     title = "Good pace";
-                    detail = "Hold " + target;
+                    detail = band + " · hold " + range;
                     color = Good;
                     break;
             }

@@ -10,7 +10,7 @@ This is the first prototype: one hiking route on iPad, built in Unity 6.3 LTS, t
 - **Your belt speed moves you.** The camera walks the trail at the speed the treadmill reports.
 - **The trail drives the incline.** The app asks the treadmill for control and sets the deck to the trail's grade, rounded to the treadmill's 0.5% steps, with a strength setting (50 to 100% of the real grade) and a cap you choose.
 - **Big live stats.** Speed, incline, distance, metres climbed, time, calories, plus heart rate and zone when the treadmill reports it.
-- **Pace cues instead of speed control.** The XT385 accepts speed commands but ignores them, so the app tells you what speed suits each stretch and warns you before it changes. You press the buttons. Every cue is scaled to the walking pace you set on the start screen (2.5 mph by default).
+- **Pace cues instead of speed control.** The XT385 accepts speed commands but ignores them, so the app tells you what speed suits each stretch and warns you before it changes. You press the buttons. You pick a pace level from 1 to 9 on the start screen. It sets the speed range of four effort bands (Stroll, Steady, Brisk, Push), and each stretch of trail calls for one of them. Level 3 puts Brisk at 2.4 to 2.7 mph, and each level adds 0.5 mph.
 - **A simulated treadmill.** It speaks the same Bluetooth bytes as the XT385, so the whole app runs in the Unity editor on Windows with no hardware.
 
 Not in this cut: the selfie avatar, a direct heart-rate strap connection, saving workouts, and real art. The world is low-poly shapes generated from code.

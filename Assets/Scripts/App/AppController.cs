@@ -34,8 +34,8 @@ namespace Treadmill.App
 
         public bool Imperial = true;
 
-        /// <summary>The user's comfortable flat walking pace, km/h. Every pace cue is scaled to it. Default 2.5 mph.</summary>
-        public double WalkingPaceKmh = 2.5 * Units.KmPerMile;
+        /// <summary>Pace level 1 to 9: sets the speed range of each effort band. See <see cref="PaceLevels"/>.</summary>
+        public int PaceLevel = PaceLevels.Default;
         public int MaxHeartRate = 180;
 
         /// <summary>Simulator only: multiplies how fast the hike passes, for quick testing.</summary>
@@ -159,7 +159,7 @@ namespace Treadmill.App
                 Session.Update(dt * FastForward, DisplaySpeedKmh, incline, energy);
                 double lead = DisplaySpeedKmh / 3.6 * InclineLeadSeconds * FastForward;
                 routeGrade = Route.GradePercentAt(Session.DistanceM + lead);
-                Cue = PaceCoach.CueFor(Route, Session.DistanceM, speed, WalkingPaceKmh / RouteLibrary.ReferenceFlatSpeedKmh);
+                Cue = PaceCoach.CueFor(Route, Session.DistanceM, speed, PaceLevel);
                 if (Session.Finished) Screen = AppScreen.Summary;
             }
 

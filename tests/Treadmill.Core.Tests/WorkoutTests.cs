@@ -132,21 +132,31 @@ namespace Treadmill.Core.Tests
         public void PaceCoach_Cues()
         {
             RouteProfile route = RouteLibrary.EagleRidge();
-            Assert.That(PaceCoach.CueFor(route, 10, 0).Kind, Is.EqualTo(PaceCueKind.StartBelt));
-            Assert.That(PaceCoach.CueFor(route, 10, 0).TargetSpeedKmh, Is.EqualTo(3.4), "warm-up pace");
-            Assert.That(PaceCoach.CueFor(route, 400, 5.1).Kind, Is.EqualTo(PaceCueKind.OnPace));
-            Assert.That(PaceCoach.CueFor(route, 400, 3.0).Kind, Is.EqualTo(PaceCueKind.SpeedUp));
-            Assert.That(PaceCoach.CueFor(route, 400, 6.5).Kind, Is.EqualTo(PaceCueKind.SlowDown));
-            PaceCue up = PaceCoach.CueFor(route, 1220, 5.2); // 30 m before Switchbacks
+            const double mph = Units.KmPerMile;
+            // Level 3: Stroll 1.6–1.9, Steady 2.0–2.3, Brisk 2.4–2.7, Push 2.8–3.1 mph.
+            Assert.That(PaceLevels.RangeText(3, PaceBand.Stroll, true), Is.EqualTo("1.6–1.9 mph"));
+            Assert.That(PaceLevels.RangeText(3, PaceBand.Brisk, true), Is.EqualTo("2.4–2.7 mph"));
+            Assert.That(PaceLevels.RangeText(3, PaceBand.Push, true), Is.EqualTo("2.8–3.1 mph"));
+            // One level up shifts every band by 0.5 mph.
+            Assert.That(PaceLevels.RangeText(4, PaceBand.Brisk, true), Is.EqualTo("2.9–3.2 mph"));
+            Assert.That(PaceLevels.MinMph(1, PaceBand.Stroll), Is.GreaterThan(0.5));
+
+            PaceCue start = PaceCoach.CueFor(route, 10, 0, 3);
+            Assert.That(start.Kind, Is.EqualTo(PaceCueKind.StartBelt));
+            Assert.That(start.Band, Is.EqualTo(PaceBand.Stroll), "the route opens with a warm-up");
+
+            // Trailhead meadow (Brisk) at 400 m.
+            Assert.That(PaceCoach.CueFor(route, 400, 2.5 * mph, 3).Kind, Is.EqualTo(PaceCueKind.OnPace));
+            Assert.That(PaceCoach.CueFor(route, 400, 2.4 * mph - 0.06, 3).Kind, Is.EqualTo(PaceCueKind.OnPace), "treadmill rounding");
+            Assert.That(PaceCoach.CueFor(route, 400, 2.2 * mph, 3).Kind, Is.EqualTo(PaceCueKind.SpeedUp));
+            Assert.That(PaceCoach.CueFor(route, 400, 3.1 * mph, 3).Kind, Is.EqualTo(PaceCueKind.SlowDown));
+            Assert.That(PaceCoach.CueFor(route, 400, 3.1 * mph, 4).Kind, Is.EqualTo(PaceCueKind.OnPace));
+
+            PaceCue up = PaceCoach.CueFor(route, 1220, 3.0 * mph, 3); // 30 m before Switchbacks
             Assert.That(up.Kind, Is.EqualTo(PaceCueKind.Upcoming));
             Assert.That(up.SegmentName, Is.EqualTo("Switchbacks"));
-            Assert.That(up.TargetSpeedKmh, Is.EqualTo(4.2));
+            Assert.That(up.Band, Is.EqualTo(PaceBand.Stroll));
             Assert.That(up.InMetres, Is.EqualTo(30).Within(1e-6));
-
-            // Scaled to a 2.5 mph (4.0 km/h) walker: flat is 4.0 km/h, the warm-up 2.7 km/h.
-            Assert.That(PaceCoach.CueFor(route, 400, 4.0, 0.8).Kind, Is.EqualTo(PaceCueKind.OnPace));
-            Assert.That(PaceCoach.CueFor(route, 400, 5.0, 0.8).Kind, Is.EqualTo(PaceCueKind.SlowDown));
-            Assert.That(PaceCoach.CueFor(route, 10, 0, 0.8).TargetSpeedKmh, Is.EqualTo(2.72).Within(1e-9));
         }
 
         [Test]
