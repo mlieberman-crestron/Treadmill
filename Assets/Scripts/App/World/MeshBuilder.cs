@@ -1,0 +1,155 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Treadmill.App.World
+{
+    /// <summary>
+    /// Collects flat-shaded, vertex-coloured triangles. Normals are set
+    /// explicitly and oriented toward a hint, so the result does not depend on
+    /// triangle winding (the trail shaders draw both faces).
+    /// </summary>
+    public sealed class MeshBuilder
+    {
+        readonly List<Vector3> vertices = new List<Vector3>();
+        readonly List<Vector3> normals = new List<Vector3>();
+        readonly List<Color32> colors = new List<Color32>();
+        readonly List<int> triangles = new List<int>();
+
+        public int VertexCount { get { return vertices.Count; } }
+
+        /// <param name="outward">Rough direction the face should look toward.</param>
+        public void Tri(Vector3 a, Vector3 b, Vector3 c, Color32 color, Vector3 outward)
+        {
+            Vector3 n = Vector3.Cross(b - a, c - a);
+            if (n.sqrMagnitude < 1e-12f) return;
+            n.Normalize();
+            if (Vector3.Dot(n, outward) < 0)
+            {
+                n = -n;
+                Vector3 t = b;
+                b = c;
+                c = t;
+            }
+            int i = vertices.Count;
+            vertices.Add(a);
+            vertices.Add(b);
+            vertices.Add(c);
+            normals.Add(n);
+            normals.Add(n);
+            normals.Add(n);
+            colors.Add(color);
+            colors.Add(color);
+            colors.Add(color);
+            triangles.Add(i);
+            triangles.Add(i + 1);
+            triangles.Add(i + 2);
+        }
+
+        /// <summary>Triangle whose three corners have their own colours (smooth gradients, e.g. the sky).</summary>
+        public void TriColors(Vector3 a, Vector3 b, Vector3 c, Color32 ca, Color32 cb, Color32 cc)
+        {
+            int i = vertices.Count;
+            vertices.Add(a);
+            vertices.Add(b);
+            vertices.Add(c);
+            normals.Add(Vector3.up);
+            normals.Add(Vector3.up);
+            normals.Add(Vector3.up);
+            colors.Add(ca);
+            colors.Add(cb);
+            colors.Add(cc);
+            triangles.Add(i);
+            triangles.Add(i + 1);
+            triangles.Add(i + 2);
+        }
+
+        public void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color32 color, Vector3 outward)
+        {
+            Tri(a, b, c, color, outward);
+            Tri(a, c, d, color, outward);
+        }
+
+        /// <summary>Upright cone or tapered trunk: a ring at the base and a ring (or point) at the top.</summary>
+        public void Cone(Vector3 baseCenter, float baseRadius, float topRadius, float height, int sides, Color32 color, float twist)
+        {
+            Vector3 top = baseCenter + Vector3.up * height;
+            for (int s = 0; s < sides; s++)
+            {
+                float a0 = twist + Mathf.PI * 2f * s / sides;
+                float a1 = twist + Mathf.PI * 2f * (s + 1) / sides;
+                Vector3 d0 = new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0));
+                Vector3 d1 = new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1));
+                Vector3 outward = (d0 + d1) * 0.5f + Vector3.up * 0.3f;
+                Vector3 b0 = baseCenter + d0 * baseRadius;
+                Vector3 b1 = baseCenter + d1 * baseRadius;
+                if (topRadius <= 0.001f)
+                {
+                    Tri(b0, b1, top, color, outward);
+                }
+                else
+                {
+                    Quad(b0, b1, top + d1 * topRadius, top + d0 * topRadius, color, outward);
+                }
+            }
+        }
+
+        /// <summary>A lumpy rock: a squashed, jittered octahedron.</summary>
+        public void Rock(Vector3 center, float size, Color32 color, System.Random rng)
+        {
+            var p = new Vector3[6];
+            Vector3[] dirs = { Vector3.up, Vector3.down, Vector3.left, Vector3.right, Vector3.forward, Vector3.back };
+            for (int i = 0; i < 6; i++)
+            {
+                float r = size * (0.6f + (float)rng.NextDouble() * 0.7f);
+                Vector3 d = dirs[i];
+                if (i < 2) r *= 0.6f;
+                p[i] = center + d * r;
+            }
+            int[,] faces =
+            {
+                { 0, 2, 4 }, { 0, 4, 3 }, { 0, 3, 5 }, { 0, 5, 2 },
+                { 1, 4, 2 }, { 1, 3, 4 }, { 1, 5, 3 }, { 1, 2, 5 },
+            };
+            for (int f = 0; f < 8; f++)
+            {
+                Vector3 a = p[faces[f, 0]], b = p[faces[f, 1]], c = p[faces[f, 2]];
+                Color32 shade = Shade(color, 0.85f + (float)rng.NextDouble() * 0.3f);
+                Tri(a, b, c, shade, (a + b + c) / 3f - center);
+            }
+        }
+
+        public static Color32 Shade(Color32 c, float k)
+        {
+            return new Color32(
+                (byte)Mathf.Clamp(c.r * k, 0, 255),
+                (byte)Mathf.Clamp(c.g * k, 0, 255),
+                (byte)Mathf.Clamp(c.b * k, 0, 255),
+                255);
+        }
+
+        public Mesh ToMesh(string name)
+        {
+            var mesh = new Mesh { name = name };
+            mesh.indexFormat = vertices.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16;
+            mesh.SetVertices(vertices);
+            mesh.SetNormals(normals);
+            mesh.SetColors(colors);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public GameObject ToGameObject(string name, Transform parent, Material material)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = ToMesh(name);
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = material;
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            return go;
+        }
+    }
+}

@@ -1,0 +1,465 @@
+using Treadmill.App.Ble;
+using Treadmill.Core.Ftms;
+using Treadmill.Core.Routes;
+using Treadmill.Core.Workout;
+using UnityEngine;
+
+namespace Treadmill.App.UI
+{
+    /// <summary>
+    /// All on-screen UI, drawn with Unity's immediate-mode GUI so it needs no
+    /// scene setup. Laid out on a virtual canvas 1024 units tall and scaled to
+    /// the real screen.
+    /// </summary>
+    public sealed class Hud : MonoBehaviour
+    {
+        const float CanvasHeight = 1024f;
+
+        static readonly Color Panel = new Color(0.06f, 0.09f, 0.12f, 0.78f);
+        static readonly Color PanelStrong = new Color(0.05f, 0.07f, 0.1f, 0.92f);
+        static readonly Color Accent = new Color(0.98f, 0.72f, 0.2f);
+        static readonly Color Good = new Color(0.36f, 0.82f, 0.48f);
+        static readonly Color Warn = new Color(0.98f, 0.6f, 0.2f);
+        static readonly Color Muted = new Color(0.72f, 0.78f, 0.84f);
+        static readonly Color[] ZoneColors =
+        {
+            new Color(0.6f, 0.65f, 0.7f), new Color(0.45f, 0.7f, 0.95f), new Color(0.36f, 0.82f, 0.48f),
+            new Color(0.98f, 0.82f, 0.25f), new Color(0.98f, 0.55f, 0.2f), new Color(0.95f, 0.3f, 0.3f),
+        };
+
+        AppController app;
+        Texture2D white;
+        Texture2D profile;
+        GUIStyle label;
+        GUIStyle button;
+        float width;
+        bool showLog;
+
+        public void Init(AppController controller)
+        {
+            app = controller;
+        }
+
+        void EnsureResources()
+        {
+            if (white == null)
+            {
+                white = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+                white.SetPixel(0, 0, Color.white);
+                white.Apply();
+            }
+            if (label == null)
+            {
+                label = new GUIStyle(GUI.skin.label) { wordWrap = false, richText = false };
+                label.normal.textColor = Color.white;
+                button = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+                button.normal.textColor = Color.white;
+            }
+            if (profile == null) profile = BuildProfileTexture(app.Route, 512, 96);
+        }
+
+        void OnGUI()
+        {
+            if (app == null) return;
+            EnsureResources();
+            float scale = Screen.height / CanvasHeight;
+            width = Screen.width / scale;
+            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
+
+            HandleKeys();
+            switch (app.Screen)
+            {
+                case AppScreen.Menu: DrawMenu(); break;
+                case AppScreen.Hiking: DrawHike(); break;
+                case AppScreen.Summary: DrawSummary(); break;
+            }
+            if (app.Simulator != null && app.Screen != AppScreen.Summary) DrawSimulatorPanel();
+            if (app.Treadmill != null) DrawLog();
+        }
+
+        // ---------- menu ----------
+
+        void DrawMenu()
+        {
+            float w = 700, h = 700, x = (width - w) / 2, y = (CanvasHeight - h) / 2;
+            Box(new Rect(x, y, w, h), PanelStrong);
+            Text(new Rect(x, y + 34, w, 70), app.Route.Name, 56, Color.white, TextAnchor.MiddleCenter, true);
+            RouteProfile r = app.Route;
+            string facts = Units.Distance(r.LengthM, app.Imperial) + " " + Units.DistanceUnit(app.Imperial) + "   ·   "
+                + Units.Height(r.TotalAscentM, app.Imperial) + " " + Units.HeightUnit(app.Imperial) + " of climbing   ·   up to 14% grade";
+            Text(new Rect(x, y + 108, w, 36), facts, 24, Muted, TextAnchor.MiddleCenter, false);
+            GUI.color = Color.white;
+            GUI.DrawTexture(new Rect(x + 60, y + 160, w - 120, 96), profile);
+
+            float cy = y + 290;
+            FtmsTreadmill t = app.Treadmill;
+            if (t == null)
+            {
+                bool ble = IosBleTransport.IsSupported;
+                if (Button(new Rect(x + 60, cy, w - 120, 84), "Connect treadmill", ble ? Accent : new Color(0.3f, 0.33f, 0.36f), 32) && ble)
+                {
+                    app.ConnectRealTreadmill();
+                }
+                if (!ble)
+                {
+                    Text(new Rect(x, cy + 86, w, 30), "Bluetooth works in the iPad build. Here, use the simulator.", 20, Muted, TextAnchor.MiddleCenter, false);
+                }
+                if (Button(new Rect(x + 60, cy + 124, w - 120, 84), "Try with a simulated treadmill", new Color(0.2f, 0.45f, 0.7f), 30))
+                {
+                    app.ConnectSimulator();
+                }
+            }
+            else
+            {
+                Color c = t.IsReady ? Good : Warn;
+                Text(new Rect(x, cy, w, 44), ConnectionText(t), 30, c, TextAnchor.MiddleCenter, true);
+                if (!t.IsReady && app.ConnectingFor > 12 && !t.Transport.IsSimulated)
+                {
+                    Text(new Rect(x + 40, cy + 44, w - 80, 60),
+                        "Still looking. Wake the treadmill, and close Zwift, Kinomap or nRF Connect\non any device: a treadmill talks to one app at a time.",
+                        20, Muted, TextAnchor.MiddleCenter, false);
+                }
+                if (t.IsReady)
+                {
+                    if (Button(new Rect(x + 60, cy + 60, w - 120, 96), "Start hike", Good, 38)) app.StartHike();
+                    Text(new Rect(x, cy + 160, w, 30), "You start the belt and set the speed. The app sets the incline.", 20, Muted, TextAnchor.MiddleCenter, false);
+                }
+                if (Button(new Rect(x + w - 220, y + h - 70, 170, 48), "Disconnect", new Color(0.35f, 0.38f, 0.42f), 20)) app.DisconnectTreadmill();
+            }
+
+            // settings rows
+            float sy = y + h - 190;
+            Text(new Rect(x + 50, sy, 250, 40), "Incline strength", 24, Muted, TextAnchor.MiddleLeft, false);
+            if (Button(new Rect(x + 300, sy, 56, 44), "–", new Color(0.3f, 0.34f, 0.4f), 28))
+                app.Incline.DifficultyScale = Mathf.Max(0.5f, (float)app.Incline.DifficultyScale - 0.1f);
+            Text(new Rect(x + 360, sy, 110, 44), Mathf.RoundToInt((float)app.Incline.DifficultyScale * 100) + "%", 28, Color.white, TextAnchor.MiddleCenter, true);
+            if (Button(new Rect(x + 474, sy, 56, 44), "+", new Color(0.3f, 0.34f, 0.4f), 28))
+                app.Incline.DifficultyScale = Mathf.Min(1f, (float)app.Incline.DifficultyScale + 0.1f);
+            Text(new Rect(x + 540, sy, 150, 44), "of trail grade", 20, Muted, TextAnchor.MiddleLeft, false);
+
+            sy += 56;
+            Text(new Rect(x + 50, sy, 250, 40), "Highest incline", 24, Muted, TextAnchor.MiddleLeft, false);
+            if (Button(new Rect(x + 300, sy, 56, 44), "–", new Color(0.3f, 0.34f, 0.4f), 28))
+                app.Incline.MaxInclinePercent = Mathf.Max(2f, (float)app.Incline.MaxInclinePercent - 1f);
+            Text(new Rect(x + 360, sy, 110, 44), app.Incline.MaxInclinePercent.ToString("0") + "%", 28, Color.white, TextAnchor.MiddleCenter, true);
+            if (Button(new Rect(x + 474, sy, 56, 44), "+", new Color(0.3f, 0.34f, 0.4f), 28))
+                app.Incline.MaxInclinePercent = Mathf.Min(15f, (float)app.Incline.MaxInclinePercent + 1f);
+
+            sy += 56;
+            Text(new Rect(x + 50, sy, 250, 40), "Units", 24, Muted, TextAnchor.MiddleLeft, false);
+            if (Button(new Rect(x + 300, sy, 230, 44), app.Imperial ? "mph · miles · feet" : "km/h · km · metres", new Color(0.3f, 0.34f, 0.4f), 20))
+                app.Imperial = !app.Imperial;
+        }
+
+        static string ConnectionText(FtmsTreadmill t)
+        {
+            switch (t.State)
+            {
+                case TransportState.Ready: return "Connected to " + t.DeviceName;
+                case TransportState.Connecting: return "Connecting to " + t.DeviceName + "…";
+                case TransportState.Disconnected: return "Treadmill disconnected. Reconnecting…";
+                case TransportState.Unauthorized: return "Bluetooth permission needed: " + t.StateDetail;
+                case TransportState.Unavailable: return t.StateDetail;
+                default: return "Looking for your treadmill…";
+            }
+        }
+
+        // ---------- hike ----------
+
+        void DrawHike()
+        {
+            WorkoutSession s = app.Session;
+            FtmsTreadmill t = app.Treadmill;
+            bool imp = app.Imperial;
+
+            // top left: where you are
+            Box(new Rect(24, 24, 340, 190), Panel);
+            Text(new Rect(42, 30, 304, 38), s.Segment.Name, 26, Color.white, TextAnchor.MiddleLeft, true);
+            Text(new Rect(42, 66, 304, 26), Units.Distance(s.RemainingM, imp) + " " + Units.DistanceUnit(imp) + " to the summit", 20, Muted, TextAnchor.MiddleLeft, false);
+            Text(new Rect(42, 90, 304, 26), "Elevation " + Units.Height(s.TrailElevationM, imp) + " " + Units.HeightUnit(imp), 20, Muted, TextAnchor.MiddleLeft, false);
+            Rect chart = new Rect(42, 124, 304, 76);
+            GUI.color = Color.white;
+            GUI.DrawTexture(chart, profile);
+            float px = chart.x + chart.width * (float)s.Progress;
+            Box(new Rect(px - 2, chart.y - 4, 4, chart.height + 8), Accent);
+
+            // top centre: pace cue
+            DrawCue();
+
+            // top right: auto incline switch
+            float rx = width - 24 - 300;
+            Box(new Rect(rx, 24, 300, 190), Panel);
+            InclineController inc = app.Incline;
+            string state = !inc.Enabled ? "OFF" : inc.PausedByOverride ? "PAUSED" : "ON";
+            Color stateColor = !inc.Enabled ? Muted : inc.PausedByOverride ? Warn : Good;
+            Text(new Rect(rx + 20, 32, 200, 30), "AUTO INCLINE", 20, Muted, TextAnchor.MiddleLeft, true);
+            Text(new Rect(rx + 170, 32, 110, 30), state, 22, stateColor, TextAnchor.MiddleRight, true);
+            if (inc.PausedByOverride)
+            {
+                Text(new Rect(rx + 20, 64, 270, 50), "You changed incline on the\ntreadmill, so the app let go.", 18, Muted, TextAnchor.UpperLeft, false);
+                if (Button(new Rect(rx + 20, 126, 260, 68), "Resume auto incline", Good, 24)) inc.Resume();
+            }
+            else
+            {
+                string note = inc.NotResponding ? "The deck is not following.\nCheck the treadmill."
+                    : inc.Enabled ? "Following the trail at " + Mathf.RoundToInt((float)inc.DifficultyScale * 100) + "%,\ncapped at " + inc.MaxInclinePercent.ToString("0") + "%."
+                    : "You control the incline.";
+                Text(new Rect(rx + 20, 64, 270, 50), note, 18, inc.NotResponding ? Warn : Muted, TextAnchor.UpperLeft, false);
+                if (Button(new Rect(rx + 20, 126, 260, 68), inc.Enabled ? "Turn off" : "Turn on", inc.Enabled ? new Color(0.35f, 0.38f, 0.42f) : Good, 24))
+                {
+                    inc.Enabled = !inc.Enabled;
+                    inc.Resume();
+                }
+            }
+
+            // link trouble banner
+            if (t == null || !t.IsReady)
+            {
+                Box(new Rect(width / 2 - 330, 370, 660, 60), new Color(0.6f, 0.2f, 0.15f, 0.92f));
+                Text(new Rect(width / 2 - 330, 370, 660, 60), t == null ? "No treadmill connected" : ConnectionText(t), 26, Color.white, TextAnchor.MiddleCenter, true);
+            }
+
+            // bottom: the big numbers
+            float bandH = 232, by = CanvasHeight - bandH - 24;
+            float gap = 14, tw = (width - 48 - gap * 4) / 5f;
+            double actual = t != null ? t.InclinePercent : 0;
+            string inclineNote = "";
+            Color inclineNoteColor = Muted;
+            if (t != null && t.IsReady && inc.IsDriving && Mathf.Abs((float)(app.TargetInclinePercent - actual)) > 0.26f)
+            {
+                inclineNote = (app.TargetInclinePercent > actual ? "▲ going to " : "▼ going to ") + app.TargetInclinePercent.ToString("0.0") + "%";
+                inclineNoteColor = Accent;
+            }
+            else if (inc.IsDriving) inclineNote = "trail " + app.Route.GradePercentAt(s.DistanceM).ToString("0") + "%";
+
+            Tile(new Rect(24, by, tw, bandH), "SPEED", Units.Speed(app.DisplaySpeedKmh, imp), Units.SpeedUnit(imp),
+                "aim for " + Units.Speed(app.Cue.TargetSpeedKmh, imp), Muted);
+            Tile(new Rect(24 + (tw + gap), by, tw, bandH), "INCLINE", actual.ToString("0.0"), "%", inclineNote, inclineNoteColor);
+            Tile(new Rect(24 + (tw + gap) * 2, by, tw, bandH), "DISTANCE", Units.Distance(s.DistanceM, imp), Units.DistanceUnit(imp),
+                Mathf.RoundToInt((float)s.Progress * 100) + "% of the route", Muted);
+            Tile(new Rect(24 + (tw + gap) * 3, by, tw, bandH), "CLIMBED", Units.Height(s.ClimbedM, imp), Units.HeightUnit(imp),
+                "of " + Units.Height(app.Route.TotalAscentM * inc.DifficultyScale, imp) + " " + Units.HeightUnit(imp), Muted);
+            Tile(new Rect(24 + (tw + gap) * 4, by, tw, bandH), "TIME", Units.Time(s.MovingTimeS), "",
+                Mathf.RoundToInt((float)s.EnergyKcal) + " kcal", Muted);
+
+            // heart rate, above the band on the right
+            DrawHeartRate(new Rect(width - 24 - 300, by - 112, 300, 98));
+
+            if (Button(new Rect(24, by - 78, 190, 64), "End hike", new Color(0.35f, 0.38f, 0.42f, 0.95f), 24)) app.EndHike();
+        }
+
+        void DrawCue()
+        {
+            PaceCue cue = app.Cue;
+            bool imp = app.Imperial;
+            string target = Units.Speed(cue.TargetSpeedKmh, imp) + " " + Units.SpeedUnit(imp);
+            string title, detail;
+            Color color;
+            switch (cue.Kind)
+            {
+                case PaceCueKind.StartBelt:
+                    title = "Start the belt when you're ready";
+                    detail = "Set about " + target + " on the treadmill";
+                    color = Accent;
+                    break;
+                case PaceCueKind.SpeedUp:
+                    title = "Speed up to " + target;
+                    detail = cue.SegmentName;
+                    color = Warn;
+                    break;
+                case PaceCueKind.SlowDown:
+                    title = "Ease down to " + target;
+                    detail = cue.SegmentName;
+                    color = Warn;
+                    break;
+                case PaceCueKind.Upcoming:
+                    title = cue.SegmentName + " in " + Units.ShortDistance(cue.InMetres, imp);
+                    detail = "Get ready to change to " + target;
+                    color = Accent;
+                    break;
+                default:
+                    title = "Good pace";
+                    detail = "Hold " + target;
+                    color = Good;
+                    break;
+            }
+            // Sits between the two top panels; drops below them on a narrow screen.
+            float w = 620, x = (width - w) / 2, y = 24;
+            if (x < 24 + 340 + 12 || x + w > width - 24 - 300 - 12) y = 230;
+            Box(new Rect(x, y, w, 120), Panel);
+            Box(new Rect(x, y, 10, 120), color);
+            Text(new Rect(x + 28, y + 12, w - 40, 54), title, 34, Color.white, TextAnchor.MiddleLeft, true);
+            Text(new Rect(x + 28, y + 66, w - 40, 40), detail, 24, color, TextAnchor.MiddleLeft, false);
+        }
+
+        void DrawHeartRate(Rect r)
+        {
+            FtmsTreadmill t = app.Treadmill;
+            Box(r, Panel);
+            Text(new Rect(r.x + 20, r.y + 8, 200, 26), "HEART RATE", 18, Muted, TextAnchor.MiddleLeft, true);
+            if (t != null && t.HasHeartRate)
+            {
+                int zone = HeartRateZones.ZoneFor(t.HeartRateBpm, app.MaxHeartRate);
+                Box(new Rect(r.x, r.y, 10, r.height), ZoneColors[zone]);
+                Text(new Rect(r.x + 20, r.y + 30, 150, 64), t.HeartRateBpm.ToString(), 56, Color.white, TextAnchor.MiddleLeft, true);
+                Text(new Rect(r.x + 140, r.y + 52, 60, 30), "bpm", 20, Muted, TextAnchor.MiddleLeft, false);
+                Text(new Rect(r.x + 170, r.y + 34, 115, 56), HeartRateZones.Names[zone], 28, ZoneColors[zone], TextAnchor.MiddleRight, true);
+            }
+            else
+            {
+                Text(new Rect(r.x + 20, r.y + 30, 80, 64), "--", 56, Muted, TextAnchor.MiddleLeft, true);
+                Text(new Rect(r.x + 96, r.y + 36, 196, 56), "Pair a chest strap with\nthe treadmill console", 16, Muted, TextAnchor.MiddleLeft, false);
+            }
+        }
+
+        void Tile(Rect r, string title, string value, string unit, string note, Color noteColor)
+        {
+            Box(r, Panel);
+            Text(new Rect(r.x + 20, r.y + 14, r.width - 40, 30), title, 22, Muted, TextAnchor.MiddleLeft, true);
+            float size = value.Length > 4 ? 68 : 84;
+            Text(new Rect(r.x + 16, r.y + 44, r.width - 32, 124), value, (int)size, Color.white, TextAnchor.MiddleLeft, true);
+            if (unit.Length > 0) Text(new Rect(r.x + 16, r.y + 44, r.width - 36, 118), unit, 26, Muted, TextAnchor.LowerRight, false);
+            Text(new Rect(r.x + 20, r.y + r.height - 56, r.width - 40, 40), note, 22, noteColor, TextAnchor.MiddleLeft, false);
+        }
+
+        // ---------- summary ----------
+
+        void DrawSummary()
+        {
+            WorkoutSession s = app.Session;
+            bool imp = app.Imperial;
+            float w = 760, h = 560, x = (width - w) / 2, y = (CanvasHeight - h) / 2;
+            Box(new Rect(x, y, w, h), PanelStrong);
+            Text(new Rect(x, y + 30, w, 70), s.Finished ? "Summit reached" : "Hike ended", 56, s.Finished ? Good : Color.white, TextAnchor.MiddleCenter, true);
+            Text(new Rect(x, y + 100, w, 34), app.Route.Name, 24, Muted, TextAnchor.MiddleCenter, false);
+
+            string[] names = { "Distance", "Time", "Climbed", "Average speed", "Energy" };
+            string[] values =
+            {
+                Units.Distance(s.DistanceM, imp) + " " + Units.DistanceUnit(imp),
+                Units.Time(s.MovingTimeS),
+                Units.Height(s.ClimbedM, imp) + " " + Units.HeightUnit(imp),
+                Units.Speed(s.AverageSpeedKmh, imp) + " " + Units.SpeedUnit(imp),
+                Mathf.RoundToInt((float)s.EnergyKcal) + " kcal",
+            };
+            for (int i = 0; i < names.Length; i++)
+            {
+                float ry = y + 160 + i * 54;
+                Text(new Rect(x + 120, ry, 300, 50), names[i], 28, Muted, TextAnchor.MiddleLeft, false);
+                Text(new Rect(x + 340, ry, 300, 50), values[i], 34, Color.white, TextAnchor.MiddleRight, true);
+            }
+            FtmsTreadmill t = app.Treadmill;
+            if (t != null && t.IsReady && t.InclinePercent > 0.3 && app.Incline.IsDriving)
+            {
+                Text(new Rect(x, y + h - 140, w, 30), "Lowering the deck. Slow the belt down when you're ready.", 20, Accent, TextAnchor.MiddleCenter, false);
+            }
+            if (Button(new Rect(x + 200, y + h - 100, w - 400, 72), "Back to the trailhead", Accent, 28)) app.BackToMenu();
+        }
+
+        // ---------- simulator and log ----------
+
+        void DrawSimulatorPanel()
+        {
+            var sim = app.Simulator;
+            bool imp = app.Imperial;
+            float w = 300, h = 300, x = width - 24 - w, y = 230;
+            if (app.Screen == AppScreen.Menu) y = 24;
+            Box(new Rect(x, y, w, h), new Color(0.1f, 0.16f, 0.26f, 0.9f));
+            Text(new Rect(x + 16, y + 8, w - 32, 28), "SIMULATED TREADMILL CONSOLE", 16, Muted, TextAnchor.MiddleLeft, true);
+            double stepKmh = imp ? 0.1 * Units.KmPerMile * 2 : 0.2;
+            Text(new Rect(x + 16, y + 40, 120, 30), "Belt speed", 18, Muted, TextAnchor.MiddleLeft, false);
+            Text(new Rect(x + 140, y + 40, w - 156, 30), Units.Speed(sim.UserSpeedKmh, imp) + " " + Units.SpeedUnit(imp), 22, Color.white, TextAnchor.MiddleRight, true);
+            if (Button(new Rect(x + 16, y + 76, 84, 60), "–", new Color(0.25f, 0.32f, 0.42f), 34)) sim.UserSetSpeed(sim.UserSpeedKmh - stepKmh < 0.5 ? 0 : sim.UserSpeedKmh - stepKmh);
+            if (Button(new Rect(x + 108, y + 76, 84, 60), sim.UserSpeedKmh > 0 ? "Stop" : "Start", sim.UserSpeedKmh > 0 ? new Color(0.6f, 0.25f, 0.2f) : new Color(0.2f, 0.5f, 0.3f), 22))
+                sim.UserSetSpeed(sim.UserSpeedKmh > 0 ? 0 : 4.8);
+            if (Button(new Rect(x + 200, y + 76, 84, 60), "+", new Color(0.25f, 0.32f, 0.42f), 34)) sim.UserSetSpeed(Mathf.Max(0.8f, (float)(sim.UserSpeedKmh + stepKmh)));
+
+            Text(new Rect(x + 16, y + 146, w - 32, 30), "Console incline keys (tests override)", 16, Muted, TextAnchor.MiddleLeft, false);
+            if (Button(new Rect(x + 16, y + 178, 130, 50), "Incline –", new Color(0.25f, 0.32f, 0.42f), 20)) sim.UserSetIncline(sim.TargetInclinePercent - 0.5);
+            if (Button(new Rect(x + 154, y + 178, 130, 50), "Incline +", new Color(0.25f, 0.32f, 0.42f), 20)) sim.UserSetIncline(sim.TargetInclinePercent + 0.5);
+
+            if (Button(new Rect(x + 16, y + 238, w - 32, 50), "Fast forward ×" + app.FastForward, app.FastForward > 1 ? Accent : new Color(0.25f, 0.32f, 0.42f), 20))
+                app.FastForward = app.FastForward == 1 ? 5 : app.FastForward == 5 ? 20 : 1;
+        }
+
+        void DrawLog()
+        {
+            FtmsTreadmill t = app.Treadmill;
+            float bx = app.Screen == AppScreen.Hiking ? 228 : 24;
+            float byy = app.Screen == AppScreen.Hiking ? CanvasHeight - 232 - 24 - 78 : CanvasHeight - 24 - 56;
+            if (Button(new Rect(bx, byy, 170, app.Screen == AppScreen.Hiking ? 64 : 56), showLog ? "Hide log" : "Bluetooth log", new Color(0.35f, 0.38f, 0.42f, 0.95f), 20))
+                showLog = !showLog;
+            if (!showLog) return;
+
+            float w = 520, h = 420, x = 24, y = 230;
+            Box(new Rect(x, y, w, h), PanelStrong);
+            string head = t.DeviceName + "  ·  control " + (t.HasControl ? "granted" : "not held")
+                + "  ·  incline range " + t.InclineRange.Min.ToString("0.#") + "–" + t.InclineRange.Max.ToString("0.#") + "%";
+            Text(new Rect(x + 14, y + 8, w - 28, 26), head, 16, Accent, TextAnchor.MiddleLeft, false);
+            int lines = Mathf.Min(t.Log.Count, 17);
+            for (int i = 0; i < lines; i++)
+            {
+                string line = t.Log[t.Log.Count - lines + i];
+                Text(new Rect(x + 14, y + 38 + i * 22, w - 28, 22), line, 16, Color.white, TextAnchor.MiddleLeft, false);
+            }
+        }
+
+        void HandleKeys()
+        {
+            Event e = Event.current;
+            if (e.type != EventType.KeyDown || app.Simulator == null) return;
+            var sim = app.Simulator;
+            if (e.keyCode == KeyCode.UpArrow) sim.UserSetSpeed(Mathf.Max(0.8f, (float)sim.UserSpeedKmh + 0.4f));
+            else if (e.keyCode == KeyCode.DownArrow) sim.UserSetSpeed(sim.UserSpeedKmh - 0.4 < 0.5 ? 0 : sim.UserSpeedKmh - 0.4);
+            else if (e.keyCode == KeyCode.Space) sim.UserSetSpeed(sim.UserSpeedKmh > 0 ? 0 : 4.8);
+            else return;
+            e.Use();
+        }
+
+        // ---------- drawing helpers ----------
+
+        void Box(Rect r, Color c)
+        {
+            GUI.color = c;
+            GUI.DrawTexture(r, white);
+            GUI.color = Color.white;
+        }
+
+        void Text(Rect r, string s, int size, Color c, TextAnchor anchor, bool bold)
+        {
+            label.fontSize = size;
+            label.alignment = anchor;
+            label.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+            label.normal.textColor = c;
+            GUI.Label(r, s, label);
+        }
+
+        bool Button(Rect r, string s, Color c, int size)
+        {
+            Box(r, c);
+            button.fontSize = size;
+            return GUI.Button(r, s, button);
+        }
+
+        static Texture2D BuildProfileTexture(RouteProfile route, int w, int h)
+        {
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            var px = new Color32[w * h];
+            Color32 clear = new Color32(255, 255, 255, 22);
+            float max = (float)route.TotalAscentM;
+            for (int x = 0; x < w; x++)
+            {
+                float d = (float)route.LengthM * x / (w - 1);
+                float e = (float)route.ElevationGainAt(d) / max;
+                int top = Mathf.RoundToInt(4 + e * (h - 10));
+                float g = Mathf.Clamp01((float)route.GradePercentAt(d) / 14f);
+                // flat stretches green, steep ones orange-red
+                Color32 fill = Color.Lerp(new Color(0.36f, 0.75f, 0.5f, 0.95f), new Color(0.95f, 0.42f, 0.22f, 0.95f), g);
+                for (int y = 0; y < h; y++) px[y * w + x] = y <= top ? fill : clear;
+            }
+            tex.SetPixels32(px);
+            tex.Apply();
+            return tex;
+        }
+    }
+}
