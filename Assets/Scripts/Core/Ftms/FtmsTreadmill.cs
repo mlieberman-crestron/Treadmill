@@ -10,8 +10,9 @@ namespace Treadmill.Core.Ftms
     /// </summary>
     public sealed class FtmsTreadmill
     {
-        // The Spirit XT385 acts on Set Target Inclination but sends no indication for it,
-        // so an unanswered command is normal there and must not hold the queue for long.
+        // The Spirit XT385 does not always confirm Set Target Inclination promptly (it may
+        // stay silent, or answer 00 until the deck arrives), so an unanswered command is
+        // normal there and must not hold the queue for long.
         const double CommandTimeoutS = 2.0;
         const int MaxLogLines = 60;
 

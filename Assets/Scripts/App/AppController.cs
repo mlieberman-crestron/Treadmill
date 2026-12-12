@@ -125,8 +125,10 @@ namespace Treadmill.App
 
         void OnCommandResult(byte opCode, FtmsResult result)
         {
-            // A refused incline command: forget it so the controller sends it again after re-requesting control.
-            if (opCode == (byte)FtmsOpCode.SetTargetInclination && result != FtmsResult.Success) Incline.Forget();
+            // Only "control not permitted" is worth an immediate retry (the client re-requests
+            // control first). The XT385 answers 00 while the deck is moving and 01 when it
+            // arrives, and re-sending on every 00 just floods it with the same command.
+            if (opCode == (byte)FtmsOpCode.SetTargetInclination && result == FtmsResult.ControlNotPermitted) Incline.Forget();
         }
 
         void Update()

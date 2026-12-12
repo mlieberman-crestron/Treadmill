@@ -15,6 +15,8 @@ namespace Treadmill.Core.Ftms
 
     public enum FtmsResult : byte
     {
+        /// <summary>Not in the FTMS spec. The Spirit XT385 answers Set Target Inclination with this while the deck is still moving, then with Success.</summary>
+        AcceptedPending = 0x00,
         Success = 0x01,
         OpCodeNotSupported = 0x02,
         InvalidParameter = 0x03,
