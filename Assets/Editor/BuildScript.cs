@@ -21,6 +21,7 @@ namespace Treadmill.EditorTools
     public static class BuildScript
     {
         const string ScenePath = "Assets/Scenes/Main.unity";
+        const string IconPath = "Assets/Icon/AppIcon.png";
         const string DefaultBundleId = "com.example.treadmillhike";
 
         [MenuItem("Treadmill/Apply project settings")]
@@ -34,6 +35,15 @@ namespace Treadmill.EditorTools
             PlayerSettings.allowedAutorotateToLandscapeRight = true;
             PlayerSettings.allowedAutorotateToPortrait = false;
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+
+            var icon = AssetDatabase.LoadAssetAtPath<Texture2D>(IconPath);
+            if (icon != null)
+            {
+                // One 1024 px default icon; Unity scales it into every iOS icon slot,
+                // including the App Store one that TestFlight uploads require.
+                PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
+            }
+            else Debug.LogWarning("App icon not found at " + IconPath);
 
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.iOS, Option("-bundleId", "IOS_BUNDLE_ID", DefaultBundleId));
             PlayerSettings.iOS.buildNumber = Option("-buildNumber", "BUILD_NUMBER", "1");
