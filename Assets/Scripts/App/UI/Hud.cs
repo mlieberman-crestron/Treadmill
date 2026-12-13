@@ -85,7 +85,7 @@ namespace Treadmill.App.UI
 
         void DrawMenu()
         {
-            float w = 700, h = 890, x = (width - w) / 2, y = (CanvasHeight - h) / 2;
+            float w = 700, h = 946, x = (width - w) / 2, y = (CanvasHeight - h) / 2;
             Box(new Rect(x, y, w, h), PanelStrong);
             Text(new Rect(x, y + 34, w, 70), app.Route.Name, 56, Color.white, TextAnchor.MiddleCenter, true);
             RouteProfile r = app.Route;
@@ -128,11 +128,11 @@ namespace Treadmill.App.UI
                     if (Button(new Rect(x + 60, cy + 60, w - 120, 96), "Start hike", Good, 38)) app.StartHike();
                     Text(new Rect(x, cy + 160, w, 30), "You start the belt and set the speed. The app sets the incline.", 20, Muted, TextAnchor.MiddleCenter, false);
                 }
-                if (Button(new Rect(x + w - 190, y + h - 134, 140, 44), "Disconnect", new Color(0.35f, 0.38f, 0.42f), 20)) app.DisconnectTreadmill();
+                if (Button(new Rect(x + w - 190, y + h - 190, 140, 44), "Disconnect", new Color(0.35f, 0.38f, 0.42f), 20)) app.DisconnectTreadmill();
             }
 
             // settings rows
-            float sy = y + h - 376;
+            float sy = y + h - 432;
             Text(new Rect(x + 50, sy, 250, 40), "Incline strength", 24, Muted, TextAnchor.MiddleLeft, false);
             if (Button(new Rect(x + 300, sy, 56, 44), "–", new Color(0.3f, 0.34f, 0.4f), 28))
                 app.Incline.DifficultyScale = Mathf.Max(0.5f, (float)app.Incline.DifficultyScale - 0.1f);
@@ -181,6 +181,17 @@ namespace Treadmill.App.UI
             Text(new Rect(x + 360, sy, 110, 44), app.MaxHeartRate.ToString(), 28, Color.white, TextAnchor.MiddleCenter, true);
             if (Button(new Rect(x + 474, sy, 56, 44), "+", new Color(0.3f, 0.34f, 0.4f), 28)) app.SetMaxHeartRate(app.MaxHeartRate + 5);
             Text(new Rect(x + 540, sy, 150, 44), StrapText(), 18, app.Heart.StrapLive ? Good : Muted, TextAnchor.MiddleLeft, false);
+
+            sy += 56;
+            const double KgPerLb = 0.45359237;
+            Text(new Rect(x + 50, sy, 250, 40), "Your weight", 24, Muted, TextAnchor.MiddleLeft, false);
+            double weightStep = app.Imperial ? 5 * KgPerLb : 2;
+            if (Button(new Rect(x + 300, sy, 56, 44), "–", new Color(0.3f, 0.34f, 0.4f), 28)) app.SetWeightKg(app.WeightKg - weightStep);
+            Text(new Rect(x + 360, sy, 110, 44),
+                app.Imperial ? Mathf.RoundToInt((float)(app.WeightKg / KgPerLb)) + " lb" : Mathf.RoundToInt((float)app.WeightKg) + " kg",
+                28, Color.white, TextAnchor.MiddleCenter, true);
+            if (Button(new Rect(x + 474, sy, 56, 44), "+", new Color(0.3f, 0.34f, 0.4f), 28)) app.SetWeightKg(app.WeightKg + weightStep);
+            Text(new Rect(x + 540, sy, 150, 44), "for calories", 20, Muted, TextAnchor.MiddleLeft, false);
         }
 
         /// <summary>Short status of the heart-rate strap for the menu.</summary>
@@ -264,6 +275,15 @@ namespace Treadmill.App.UI
             {
                 Box(new Rect(width / 2 - 330, 370, 660, 60), new Color(0.6f, 0.2f, 0.15f, 0.92f));
                 Text(new Rect(width / 2 - 330, 370, 660, 60), t == null ? "No treadmill connected" : ConnectionText(t), 26, Color.white, TextAnchor.MiddleCenter, true);
+            }
+
+            // high heart rate warning
+            if (app.HeartRateHigh)
+            {
+                Rect hr = new Rect(width / 2 - 380, 440, 760, 84);
+                Box(hr, new Color(0.75f, 0.12f, 0.1f, 0.95f));
+                Text(new Rect(hr.x, hr.y + 6, hr.width, 40), "Heart rate is high: " + app.HeartRateBpm + " bpm", 30, Color.white, TextAnchor.MiddleCenter, true);
+                Text(new Rect(hr.x, hr.y + 44, hr.width, 32), "Slow the belt down. You can turn auto incline off to lower the deck.", 20, Color.white, TextAnchor.MiddleCenter, false);
             }
 
             // bottom: the big numbers
@@ -397,7 +417,14 @@ namespace Treadmill.App.UI
                 Units.Speed(s.MaxSpeedKmh, imp) + speedUnit,
                 Units.Pace(s.MovingPaceMinPerKm, imp),
             };
-            string[] rightNames = { "Climbed", "Climbing time", "Climb rate", "Max incline", "Average incline", "Energy" };
+            // The console's own totals, shown as a cross-check on the app's numbers.
+            string treadmillSays = "--";
+            if (s.TreadmillDistanceM >= 0)
+            {
+                treadmillSays = Units.Distance(s.TreadmillDistanceM, imp) + " " + Units.DistanceUnit(imp);
+                if (s.TreadmillEnergyKcal >= 0) treadmillSays += " · " + Mathf.RoundToInt((float)s.TreadmillEnergyKcal) + " kcal";
+            }
+            string[] rightNames = { "Climbed", "Climbing time", "Climb rate", "Max incline", "Average incline", "Energy", "Treadmill's own count" };
             string[] rightValues =
             {
                 Units.Height(s.ClimbedM, imp) + heightUnit,
@@ -406,6 +433,7 @@ namespace Treadmill.App.UI
                 s.MaxInclinePercent.ToString("0.0") + "%",
                 s.AverageInclinePercent.ToString("0.0") + "%",
                 Mathf.RoundToInt((float)s.EnergyKcal) + " kcal",
+                treadmillSays,
             };
             float colW = (w - 140) / 2f, top = y + 136;
             SummaryColumn(x + 50, top, colW, "TIME AND DISTANCE", leftNames, leftValues);

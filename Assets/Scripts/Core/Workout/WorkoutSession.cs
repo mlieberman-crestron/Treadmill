@@ -7,10 +7,19 @@ namespace Treadmill.Core.Workout
     /// <summary>Progress along one route, driven by the treadmill's real belt speed.</summary>
     public sealed class WorkoutSession
     {
-        const double DefaultWeightKg = 80;
+        public const double DefaultWeightKg = 80;
 
         int energyAtStart = -1;
-        double modelEnergyKcal;
+        double distanceAtStart = -1;
+
+        /// <summary>Body weight used for the energy estimate.</summary>
+        public double WeightKg = DefaultWeightKg;
+
+        /// <summary>The treadmill's own energy count for this hike, or -1 if it reports none. It assumes the console's default weight.</summary>
+        public double TreadmillEnergyKcal { get; private set; } = -1;
+
+        /// <summary>The treadmill's own distance for this hike, or -1 if it reports none.</summary>
+        public double TreadmillDistanceM { get; private set; } = -1;
 
         public RouteProfile Route { get; private set; }
         public double DistanceM { get; private set; }
@@ -71,7 +80,8 @@ namespace Treadmill.Core.Workout
         /// <param name="treadmillEnergyKcal">The treadmill's own running total, or -1 if it does not report one.</param>
         /// <param name="heartRateBpm">Live heart rate, or 0 when there is none.</param>
         /// <param name="maxHeartRateSetting">The user's maximum heart rate, used for zones.</param>
-        public void Update(double dt, double speedKmh, double inclinePercent, int treadmillEnergyKcal, int heartRateBpm = 0, int maxHeartRateSetting = 0)
+        /// <param name="treadmillDistanceM">The treadmill's own running total, or -1 if it does not report one.</param>
+        public void Update(double dt, double speedKmh, double inclinePercent, int treadmillEnergyKcal, int heartRateBpm = 0, int maxHeartRateSetting = 0, double treadmillDistanceM = -1)
         {
             if (Finished || dt <= 0) return;
             if (speedKmh >= 0.1) started = true;
@@ -83,7 +93,9 @@ namespace Treadmill.Core.Workout
                 DistanceM += metres;
                 MovingTimeS += dt;
                 ClimbedM += rise;
-                modelEnergyKcal += SimulatedFtmsDevice.KcalPerMinute(speedKmh, inclinePercent, DefaultWeightKg) * dt / 60.0;
+                // Energy comes from speed, incline and the user's weight (ACSM walking equation).
+                // The console's own count assumes its default weight and read low against a watch.
+                EnergyKcal += SimulatedFtmsDevice.KcalPerMinute(speedKmh, inclinePercent, WeightKg) * dt / 60.0;
                 MaxSpeedKmh = Math.Max(MaxSpeedKmh, speedKmh);
                 MaxInclinePercent = Math.Max(MaxInclinePercent, inclinePercent);
                 if (inclinePercent >= 1.0)
@@ -105,11 +117,12 @@ namespace Treadmill.Core.Workout
             if (treadmillEnergyKcal >= 0)
             {
                 if (energyAtStart < 0 || treadmillEnergyKcal < energyAtStart) energyAtStart = treadmillEnergyKcal;
-                EnergyKcal = treadmillEnergyKcal - energyAtStart;
+                TreadmillEnergyKcal = treadmillEnergyKcal - energyAtStart;
             }
-            else
+            if (treadmillDistanceM >= 0)
             {
-                EnergyKcal = modelEnergyKcal;
+                if (distanceAtStart < 0 || treadmillDistanceM < distanceAtStart) distanceAtStart = treadmillDistanceM;
+                TreadmillDistanceM = treadmillDistanceM - distanceAtStart;
             }
 
             if (DistanceM >= Route.LengthM)

@@ -212,11 +212,34 @@ extern "C" void UnitySendMessage(const char* obj, const char* method, const char
             [peripheral readValueForCharacteristic:c];
         }
     }
-    if (!self.readySent)
+    // "Ready" makes the app send Request Control. Writing to the control point before its
+    // indications are switched on is an FTMS protocol error, and some consoles answer it by
+    // dropping the link, so wait for the subscription to be confirmed. The timer covers a
+    // console that never confirms.
+    if (self.controlPoint == nil)
     {
-        self.readySent = YES;
-        [self state:[NSString stringWithFormat:@"ready|%@", [self deviceName]]];
+        [self sendReady];
     }
+    else
+    {
+        CBPeripheral* current = peripheral;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (self.peripheral == current && current.state == CBPeripheralStateConnected) [self sendReady];
+        });
+    }
+}
+
+- (void)sendReady
+{
+    if (self.readySent) return;
+    self.readySent = YES;
+    [self state:[NSString stringWithFormat:@"ready|%@", [self deviceName]]];
+}
+
+- (void)peripheral:(CBPeripheral*)peripheral didUpdateNotificationStateForCharacteristic:(CBCharacteristic*)c error:(NSError*)error
+{
+    if (peripheral != self.peripheral) return;
+    if ([c.UUID.UUIDString.uppercaseString isEqualToString:@"2AD9"]) [self sendReady];
 }
 
 - (void)peripheral:(CBPeripheral*)peripheral didUpdateValueForCharacteristic:(CBCharacteristic*)c error:(NSError*)error

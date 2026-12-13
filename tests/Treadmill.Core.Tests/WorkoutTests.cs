@@ -249,5 +249,29 @@ namespace Treadmill.Core.Tests
             Assert.That(cue.CurrentMinKmh, Is.EqualTo(PaceLevels.MinKmh(4, route.Segments[0].Band)).Within(1e-9));
             Assert.That(cue.CurrentMaxKmh, Is.LessThan(cue.MinKmh));
         }
+    
+        [Test]
+        public void Energy_UsesWeightAndKeepsTreadmillTotalsApart()
+        {
+            RouteProfile route = RouteLibrary.EagleRidge();
+            var light = new WorkoutSession(route) { WeightKg = 60 };
+            var heavy = new WorkoutSession(route) { WeightKg = 90 };
+            // 10 minutes at 4.3 km/h on 5 %; the console starts at 12 kcal and 300 m from an earlier session.
+            for (int i = 0; i < 600; i++)
+            {
+                light.Update(1, 4.3, 5, 12 + i / 12, 0, 0, 300 + i * 1.2);
+                heavy.Update(1, 4.3, 5, 12 + i / 12, 0, 0, 300 + i * 1.2);
+            }
+            Assert.That(heavy.EnergyKcal / light.EnergyKcal, Is.EqualTo(1.5).Within(1e-6));
+            // ACSM: 3.5 + 0.1 * 71.67 + 1.8 * 71.67 * 0.05 = 17.1 ml/kg/min, about 7.7 kcal/min at 90 kg.
+            Assert.That(heavy.EnergyKcal, Is.EqualTo(77).Within(1.0));
+            Assert.That(heavy.TreadmillEnergyKcal, Is.EqualTo(49));
+            Assert.That(heavy.TreadmillDistanceM, Is.EqualTo(599 * 1.2).Within(1e-6));
+
+            var none = new WorkoutSession(route);
+            none.Update(1, 4.3, 5, -1);
+            Assert.That(none.TreadmillEnergyKcal, Is.EqualTo(-1));
+            Assert.That(none.TreadmillDistanceM, Is.EqualTo(-1));
+        }
     }
 }
