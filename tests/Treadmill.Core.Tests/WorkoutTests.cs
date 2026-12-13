@@ -23,8 +23,8 @@ namespace Treadmill.Core.Tests
             for (double d = 0; d < r.LengthM - 5; d += 5)
             {
                 Assert.That(r.GradePercentAt(d), Is.InRange(0, 14.01));
-                // Smoothed: never more than about 1.5 % change per 5 m.
-                Assert.That(Math.Abs(r.GradePercentAt(d + 5) - r.GradePercentAt(d)), Is.LessThan(1.6).Or.EqualTo(0), "at " + d);
+                // Smoothed: never more than about 0.6 % change per 5 m.
+                Assert.That(Math.Abs(r.GradePercentAt(d + 5) - r.GradePercentAt(d)), Is.LessThan(0.6), "at " + d);
             }
         }
 

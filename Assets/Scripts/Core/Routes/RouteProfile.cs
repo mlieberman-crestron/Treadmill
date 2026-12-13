@@ -41,7 +41,8 @@ namespace Treadmill.Core.Routes
     public sealed class RouteProfile
     {
         const double SampleStepM = 5.0;
-        const double SmoothingWindowM = 50.0;
+        // About two minutes of walking: a 10 % jump between stretches becomes roughly half a percent every 5 to 6 seconds.
+        const double SmoothingWindowM = 120.0;
 
         readonly double[] elevation; // at i * SampleStepM, relative to StartElevationM
         readonly double[] grade; // percent, between sample i and i + 1

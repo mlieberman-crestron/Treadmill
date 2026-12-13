@@ -94,7 +94,7 @@ namespace Treadmill.Core.Workout
     {
         /// <summary>Slack either side of a band, to absorb the treadmill's rounding.</summary>
         public const double ToleranceKmh = 0.1;
-        public const double HeadsUpM = 60;
+        public const double HeadsUpM = 90;
 
         public static PaceCue CueFor(RouteProfile route, double distanceM, double speedKmh, int level)
         {
