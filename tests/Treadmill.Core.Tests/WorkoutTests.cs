@@ -235,5 +235,19 @@ namespace Treadmill.Core.Tests
             source.OnStrapLost();
             Assert.That(source.Best(0), Is.EqualTo(0));
         }
+    
+        [Test]
+        public void PaceCue_HeadsUpKeepsTheCurrentBand()
+        {
+            RouteProfile route = RouteLibrary.EagleRidge();
+            // 30 m before the end of the first segment (Stroll), with Steady coming next.
+            double d = route.Segments[0].EndM - 30;
+            PaceCue cue = PaceCoach.CueFor(route, d, 4.0, 4);
+            Assert.That(cue.Kind, Is.EqualTo(PaceCueKind.Upcoming));
+            Assert.That(cue.Band, Is.EqualTo(route.Segments[1].Band));
+            Assert.That(cue.CurrentBand, Is.EqualTo(route.Segments[0].Band));
+            Assert.That(cue.CurrentMinKmh, Is.EqualTo(PaceLevels.MinKmh(4, route.Segments[0].Band)).Within(1e-9));
+            Assert.That(cue.CurrentMaxKmh, Is.LessThan(cue.MinKmh));
+        }
     }
 }

@@ -75,6 +75,11 @@ namespace Treadmill.Core.Workout
         public double MinKmh;
         public double MaxKmh;
 
+        /// <summary>The band of the stretch you are on right now, even while a heads-up shows the next one.</summary>
+        public PaceBand CurrentBand;
+        public double CurrentMinKmh;
+        public double CurrentMaxKmh;
+
         /// <summary>For Upcoming: metres until the change.</summary>
         public double InMetres;
 
@@ -102,6 +107,9 @@ namespace Treadmill.Core.Workout
                 MaxKmh = PaceLevels.MaxKmh(level, seg.Band),
                 SegmentName = seg.Name,
             };
+            cue.CurrentBand = cue.Band;
+            cue.CurrentMinKmh = cue.MinKmh;
+            cue.CurrentMaxKmh = cue.MaxKmh;
 
             if (speedKmh < 0.1)
             {

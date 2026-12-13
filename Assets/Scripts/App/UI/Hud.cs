@@ -282,7 +282,7 @@ namespace Treadmill.App.UI
             else if (inc.IsDriving) inclineNote = "trail " + app.Route.GradePercentAt(s.DistanceM).ToString("0") + "%";
 
             Tile(new Rect(24, by, tw, bandH), "SPEED", Units.Speed(app.DisplaySpeedKmh, imp), Units.SpeedUnit(imp),
-                PaceLevels.Name(app.Cue.Band) + " " + Units.Speed(app.Cue.MinKmh, imp) + "–" + Units.Speed(app.Cue.MaxKmh, imp), BandColors[(int)app.Cue.Band]);
+                PaceLevels.Name(app.Cue.CurrentBand) + " " + Units.Speed(app.Cue.CurrentMinKmh, imp) + "–" + Units.Speed(app.Cue.CurrentMaxKmh, imp), BandColors[(int)app.Cue.CurrentBand]);
             Tile(new Rect(24 + (tw + gap), by, tw, bandH), "INCLINE", actual.ToString("0.0"), "%", inclineNote, inclineNoteColor);
             Tile(new Rect(24 + (tw + gap) * 2, by, tw, bandH), "DISTANCE", Units.Distance(s.DistanceM, imp), Units.DistanceUnit(imp),
                 Mathf.RoundToInt((float)s.Progress * 100) + "% of the route", Muted);
@@ -324,7 +324,8 @@ namespace Treadmill.App.UI
                     break;
                 case PaceCueKind.Upcoming:
                     title = cue.SegmentName + " in " + Units.ShortDistance(cue.InMetres, imp);
-                    detail = "Next: " + band + ", " + range;
+                    detail = "Now " + PaceLevels.Name(cue.CurrentBand) + " " + Units.Speed(cue.CurrentMinKmh, imp) + "–" + Units.Speed(cue.CurrentMaxKmh, imp)
+                        + "  ·  then " + band + " " + range;
                     color = Accent;
                     break;
                 default:
