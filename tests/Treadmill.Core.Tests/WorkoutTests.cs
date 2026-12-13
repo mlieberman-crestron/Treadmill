@@ -160,6 +160,40 @@ namespace Treadmill.Core.Tests
         }
 
         [Test]
+        public void SummaryStats_TrackTimeSpeedClimbAndHeartZones()
+        {
+            var s = new WorkoutSession(RouteLibrary.EagleRidge());
+            for (int i = 0; i < 100; i++) s.Update(0.1, 0, 0, -1, 80, 180);       // 10 s before the belt starts: not counted
+            for (int i = 0; i < 6000; i++) s.Update(0.1, 3.6, 0, -1, 100, 180);   // 10 min flat at 1 m/s, zone 1
+            for (int i = 0; i < 600; i++) s.Update(0.1, 0, 5, -1, 110, 180);      // 1 min paused, zone 2
+            for (int i = 0; i < 6000; i++) s.Update(0.1, 7.2, 5, -1, 150, 180);   // 10 min at 2 m/s up 5 %, zone 4
+
+            Assert.That(s.TotalTimeS, Is.EqualTo(1260).Within(0.01));
+            Assert.That(s.MovingTimeS, Is.EqualTo(1200).Within(0.01));
+            Assert.That(s.StoppedTimeS, Is.EqualTo(60).Within(0.01));
+            Assert.That(s.DistanceM, Is.EqualTo(1800).Within(0.01));
+            Assert.That(s.MaxSpeedKmh, Is.EqualTo(7.2));
+            Assert.That(s.AverageSpeedKmh, Is.EqualTo(5.4).Within(1e-6));
+            Assert.That(s.MovingPaceMinPerKm, Is.EqualTo(20.0 / 1.8).Within(1e-6));
+            Assert.That(s.ClimbedM, Is.EqualTo(60).Within(0.01));
+            Assert.That(s.ClimbingTimeS, Is.EqualTo(600).Within(0.01));
+            Assert.That(s.ClimbRateMPerHour, Is.EqualTo(360).Within(0.1));
+            Assert.That(s.MaxInclinePercent, Is.EqualTo(5));
+            Assert.That(s.AverageInclinePercent, Is.EqualTo(60.0 / 1800 * 100).Within(1e-6));
+
+            Assert.That(s.HasHeartRate, Is.True);
+            Assert.That(s.MaxHeartRate, Is.EqualTo(150));
+            Assert.That(s.MinHeartRate, Is.EqualTo(100));
+            Assert.That(s.AverageHeartRate, Is.EqualTo((int)Math.Round((100 * 600 + 110 * 60 + 150 * 600) / 1260.0)));
+            Assert.That(s.ZoneSeconds[1], Is.EqualTo(600).Within(0.01));
+            Assert.That(s.ZoneSeconds[2], Is.EqualTo(60).Within(0.01));
+            Assert.That(s.ZoneSeconds[4], Is.EqualTo(600).Within(0.01));
+            Assert.That(Units.Pace(s.MovingPaceMinPerKm, true), Is.EqualTo("17:53 /mi"));
+
+            Assert.That(new WorkoutSession(RouteLibrary.EagleRidge()).HasHeartRate, Is.False);
+        }
+
+        [Test]
         public void UnitsAndZones()
         {
             Assert.That(Units.Speed(4.83, true), Is.EqualTo("3.0"));

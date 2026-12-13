@@ -356,32 +356,81 @@ namespace Treadmill.App.UI
         {
             WorkoutSession s = app.Session;
             bool imp = app.Imperial;
-            float w = 760, h = 560, x = (width - w) / 2, y = (CanvasHeight - h) / 2;
+            float w = Mathf.Min(1180, width - 48), h = 880, x = (width - w) / 2, y = (CanvasHeight - h) / 2;
             Box(new Rect(x, y, w, h), PanelStrong);
-            Text(new Rect(x, y + 30, w, 70), s.Finished ? "Summit reached" : "Hike ended", 56, s.Finished ? Good : Color.white, TextAnchor.MiddleCenter, true);
-            Text(new Rect(x, y + 100, w, 34), app.Route.Name, 24, Muted, TextAnchor.MiddleCenter, false);
+            Text(new Rect(x, y + 22, w, 64), s.Finished ? "Summit reached" : "Hike ended", 50, s.Finished ? Good : Color.white, TextAnchor.MiddleCenter, true);
+            Text(new Rect(x, y + 84, w, 30), app.Route.Name + "  ·  " + Mathf.RoundToInt((float)s.Progress * 100) + "% of the route", 22, Muted, TextAnchor.MiddleCenter, false);
 
-            string[] names = { "Distance", "Time", "Climbed", "Average speed", "Energy" };
-            string[] values =
+            string speedUnit = " " + Units.SpeedUnit(imp), heightUnit = " " + Units.HeightUnit(imp);
+            string[] leftNames = { "Total time", "Moving time", "Stopped time", "Distance", "Average moving speed", "Max speed", "Moving pace" };
+            string[] leftValues =
             {
-                Units.Distance(s.DistanceM, imp) + " " + Units.DistanceUnit(imp),
+                Units.Time(s.TotalTimeS),
                 Units.Time(s.MovingTimeS),
-                Units.Height(s.ClimbedM, imp) + " " + Units.HeightUnit(imp),
-                Units.Speed(s.AverageSpeedKmh, imp) + " " + Units.SpeedUnit(imp),
+                Units.Time(s.StoppedTimeS),
+                Units.Distance(s.DistanceM, imp) + " " + Units.DistanceUnit(imp),
+                Units.Speed(s.AverageSpeedKmh, imp) + speedUnit,
+                Units.Speed(s.MaxSpeedKmh, imp) + speedUnit,
+                Units.Pace(s.MovingPaceMinPerKm, imp),
+            };
+            string[] rightNames = { "Climbed", "Climbing time", "Climb rate", "Max incline", "Average incline", "Energy" };
+            string[] rightValues =
+            {
+                Units.Height(s.ClimbedM, imp) + heightUnit,
+                Units.Time(s.ClimbingTimeS),
+                s.ClimbRateMPerHour > 0 ? Units.Height(s.ClimbRateMPerHour, imp) + heightUnit + "/h" : "--",
+                s.MaxInclinePercent.ToString("0.0") + "%",
+                s.AverageInclinePercent.ToString("0.0") + "%",
                 Mathf.RoundToInt((float)s.EnergyKcal) + " kcal",
             };
-            for (int i = 0; i < names.Length; i++)
+            float colW = (w - 140) / 2f, top = y + 136;
+            SummaryColumn(x + 50, top, colW, "TIME AND DISTANCE", leftNames, leftValues);
+            SummaryColumn(x + 90 + colW, top, colW, "CLIMB AND EFFORT", rightNames, rightValues);
+
+            // heart rate
+            float hy = top + 46 + 7 * 46 + 18;
+            Text(new Rect(x + 50, hy, 400, 28), "HEART RATE", 18, Accent, TextAnchor.MiddleLeft, true);
+            Box(new Rect(x + 50, hy + 30, w - 100, 2), new Color(1f, 1f, 1f, 0.15f));
+            if (s.HasHeartRate)
             {
-                float ry = y + 160 + i * 54;
-                Text(new Rect(x + 120, ry, 300, 50), names[i], 28, Muted, TextAnchor.MiddleLeft, false);
-                Text(new Rect(x + 340, ry, 300, 50), values[i], 34, Color.white, TextAnchor.MiddleRight, true);
+                Text(new Rect(x + 50, hy + 40, w - 100, 40),
+                    "Average " + s.AverageHeartRate + " bpm     Max " + s.MaxHeartRate + " bpm     Min " + s.MinHeartRate + " bpm",
+                    26, Color.white, TextAnchor.MiddleLeft, true);
+                float zw = (w - 100 - 4 * 8) / 5f;
+                for (int z = 1; z <= 5; z++)
+                {
+                    Rect zr = new Rect(x + 50 + (z - 1) * (zw + 8), hy + 88, zw, 64);
+                    Box(zr, new Color(1f, 1f, 1f, 0.06f));
+                    Box(new Rect(zr.x, zr.y, zr.width, 5), ZoneColors[z]);
+                    Text(new Rect(zr.x, zr.y + 8, zr.width, 26), HeartRateZones.Names[z], 18, ZoneColors[z], TextAnchor.MiddleCenter, true);
+                    Text(new Rect(zr.x, zr.y + 34, zr.width, 26), Units.Time(s.ZoneSeconds[z]), 22, Color.white, TextAnchor.MiddleCenter, false);
+                }
             }
+            else
+            {
+                Text(new Rect(x + 50, hy + 44, w - 100, 60),
+                    "No heart rate was recorded. Pair a chest strap with the treadmill console and\naverage, max, min and time in each zone will show here.",
+                    20, Muted, TextAnchor.UpperLeft, false);
+            }
+
             FtmsTreadmill t = app.Treadmill;
             if (t != null && t.IsReady && t.InclinePercent > 0.3 && app.Incline.IsDriving)
             {
-                Text(new Rect(x, y + h - 140, w, 30), "Lowering the deck. Slow the belt down when you're ready.", 20, Accent, TextAnchor.MiddleCenter, false);
+                Text(new Rect(x, y + h - 118, w, 28), "Lowering the deck. Slow the belt down when you're ready.", 20, Accent, TextAnchor.MiddleCenter, false);
             }
-            if (Button(new Rect(x + 200, y + h - 100, w - 400, 72), "Back to the trailhead", Accent, 28)) app.BackToMenu();
+            if (Button(new Rect(x + w / 2 - 190, y + h - 84, 380, 64), "Back to the trailhead", Accent, 26)) app.BackToMenu();
+        }
+
+        void SummaryColumn(float x, float y, float w, string title, string[] names, string[] values)
+        {
+            Text(new Rect(x, y, w, 28), title, 18, Accent, TextAnchor.MiddleLeft, true);
+            Box(new Rect(x, y + 30, w, 2), new Color(1f, 1f, 1f, 0.15f));
+            for (int i = 0; i < names.Length; i++)
+            {
+                float ry = y + 40 + i * 46;
+                Text(new Rect(x, ry, w, 42), names[i], 24, Muted, TextAnchor.MiddleLeft, false);
+                Text(new Rect(x, ry, w, 42), values[i], 30, Color.white, TextAnchor.MiddleRight, true);
+            }
         }
 
         // ---------- simulator and log ----------

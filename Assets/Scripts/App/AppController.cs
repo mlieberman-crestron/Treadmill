@@ -156,7 +156,8 @@ namespace Treadmill.App
             if (Screen == AppScreen.Hiking)
             {
                 int energy = Treadmill != null && Treadmill.HasEnergy ? Treadmill.TotalEnergyKcal : -1;
-                Session.Update(dt * FastForward, DisplaySpeedKmh, incline, energy);
+                int heart = Treadmill != null && Treadmill.IsReady && Treadmill.SecondsSinceData < 5 ? Treadmill.HeartRateBpm : 0;
+                Session.Update(dt * FastForward, DisplaySpeedKmh, incline, energy, heart, MaxHeartRate);
                 double lead = DisplaySpeedKmh / 3.6 * InclineLeadSeconds * FastForward;
                 routeGrade = Route.GradePercentAt(Session.DistanceM + lead);
                 Cue = PaceCoach.CueFor(Route, Session.DistanceM, speed, PaceLevel);
