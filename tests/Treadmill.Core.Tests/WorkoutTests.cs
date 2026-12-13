@@ -201,5 +201,39 @@ namespace Treadmill.Core.Tests
             Assert.That(HeartRateZones.ZoneFor(130, 180), Is.EqualTo(3));
             Assert.That(HeartRateZones.ZoneFor(0, 180), Is.EqualTo(0));
         }
+    
+        [Test]
+        public void HeartRateMeasurement_ParsesStrapPackets()
+        {
+            // Suunto Smart Sensor style: 8-bit value, contact detected, RR intervals present.
+            Assert.That(HeartRateMeasurement.ParseBpm(new byte[] { 0x16, 67, 0x7A, 0x03 }), Is.EqualTo(67));
+            // 16-bit value.
+            Assert.That(HeartRateMeasurement.ParseBpm(new byte[] { 0x01, 0x2C, 0x01 }), Is.EqualTo(300));
+            // Contact detection supported, no contact: the number is not to be trusted.
+            Assert.That(HeartRateMeasurement.ParseBpm(new byte[] { 0x04, 80 }), Is.EqualTo(0));
+            Assert.That(HeartRateMeasurement.ParseBpm(new byte[] { 0x00 }), Is.EqualTo(0));
+            Assert.That(HeartRateMeasurement.ParseBpm(null), Is.EqualTo(0));
+        }
+
+        [Test]
+        public void HeartRateSource_PrefersLiveStrapOverTreadmill()
+        {
+            var source = new HeartRateSource();
+            Assert.That(source.Best(92), Is.EqualTo(92), "treadmill grips are used when there is no strap");
+
+            source.OnStrapMeasurement(new byte[] { 0x16, 114 });
+            source.Tick(1);
+            Assert.That(source.StrapLive, Is.True);
+            Assert.That(source.Best(92), Is.EqualTo(114));
+            Assert.That(source.Best(0), Is.EqualTo(114));
+
+            source.Tick(HeartRateSource.StaleAfterS + 1);
+            Assert.That(source.StrapLive, Is.False, "a silent strap times out");
+            Assert.That(source.Best(92), Is.EqualTo(92));
+
+            source.OnStrapMeasurement(new byte[] { 0x16, 120 });
+            source.OnStrapLost();
+            Assert.That(source.Best(0), Is.EqualTo(0));
+        }
     }
 }

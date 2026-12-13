@@ -271,3 +271,194 @@ void TMBle_WriteControlPoint(const char* hex)
 }
 
 }
+
+// ---------------------------------------------------------------------------
+// Heart-rate strap (service 0x180D, Heart Rate Measurement 0x2A37).
+//
+// A second, independent link with its own CBCentralManager, so it runs next to
+// the treadmill connection above. Reports to the same Unity receiver object:
+//   OnHeartState: "scanning" | "connecting|<name>" | "ready|<name>" |
+//                 "disconnected|<reason>" | "unauthorized|<reason>" | "unavailable|<reason>"
+//   OnHeartData:  "<hex bytes of 2A37>"
+
+@interface TMHeart : NSObject <CBCentralManagerDelegate, CBPeripheralDelegate>
+@property(nonatomic, strong) CBCentralManager* central;
+@property(nonatomic, strong) CBPeripheral* peripheral;
+@property(nonatomic, copy) NSString* receiver;
+@property(nonatomic, assign) BOOL wantConnection;
+@end
+
+@implementation TMHeart
+
++ (TMHeart*)shared
+{
+    static TMHeart* instance = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ instance = [[TMHeart alloc] init]; });
+    return instance;
+}
+
++ (CBUUID*)heartService { return [CBUUID UUIDWithString:@"180D"]; }
++ (CBUUID*)measurement { return [CBUUID UUIDWithString:@"2A37"]; }
+
+- (void)state:(NSString*)message
+{
+    if (self.receiver.length == 0) return;
+    UnitySendMessage(self.receiver.UTF8String, "OnHeartState", message.UTF8String);
+}
+
+- (NSString*)deviceName
+{
+    return self.peripheral.name.length > 0 ? self.peripheral.name : @"Heart strap";
+}
+
+- (void)connect
+{
+    self.wantConnection = YES;
+    if (self.central == nil)
+    {
+        self.central = [[CBCentralManager alloc] initWithDelegate:self queue:dispatch_get_main_queue()];
+    }
+    [self startIfPossible];
+}
+
+- (void)startIfPossible
+{
+    if (!self.wantConnection || self.central == nil) return;
+    switch (self.central.state)
+    {
+        case CBManagerStatePoweredOn:
+            break;
+        case CBManagerStateUnauthorized:
+            [self state:@"unauthorized|Allow Bluetooth for this app in Settings"];
+            return;
+        case CBManagerStatePoweredOff:
+            [self state:@"unavailable|Bluetooth is turned off"];
+            return;
+        case CBManagerStateUnsupported:
+            [self state:@"unavailable|This device has no Bluetooth LE"];
+            return;
+        default:
+            return;
+    }
+
+    if (self.peripheral != nil)
+    {
+        if (self.peripheral.state == CBPeripheralStateConnected || self.peripheral.state == CBPeripheralStateConnecting) return;
+        [self.central connectPeripheral:self.peripheral options:nil];
+        return;
+    }
+
+    // A strap already connected to iOS by another app does not advertise.
+    NSArray<CBPeripheral*>* known = [self.central retrieveConnectedPeripheralsWithServices:@[[TMHeart heartService]]];
+    if (known.count > 0)
+    {
+        [self adopt:known.firstObject];
+        return;
+    }
+
+    [self state:@"scanning"];
+    [self.central scanForPeripheralsWithServices:@[[TMHeart heartService]] options:nil];
+}
+
+- (void)adopt:(CBPeripheral*)p
+{
+    [self.central stopScan];
+    self.peripheral = p;
+    p.delegate = self;
+    [self state:[NSString stringWithFormat:@"connecting|%@", [self deviceName]]];
+    [self.central connectPeripheral:p options:nil];
+}
+
+- (void)disconnect
+{
+    self.wantConnection = NO;
+    [self.central stopScan];
+    if (self.peripheral != nil) [self.central cancelPeripheralConnection:self.peripheral];
+    self.peripheral = nil;
+    [self state:@"disconnected|closed"];
+}
+
+- (void)centralManagerDidUpdateState:(CBCentralManager*)central
+{
+    [self startIfPossible];
+}
+
+- (void)centralManager:(CBCentralManager*)central
+ didDiscoverPeripheral:(CBPeripheral*)peripheral
+     advertisementData:(NSDictionary<NSString*, id>*)ad
+                  RSSI:(NSNumber*)RSSI
+{
+    if (self.peripheral != nil) return;
+    [self adopt:peripheral];
+}
+
+- (void)centralManager:(CBCentralManager*)central didConnectPeripheral:(CBPeripheral*)peripheral
+{
+    [peripheral discoverServices:@[[TMHeart heartService]]];
+}
+
+- (void)centralManager:(CBCentralManager*)central didFailToConnectPeripheral:(CBPeripheral*)peripheral error:(NSError*)error
+{
+    [self state:[NSString stringWithFormat:@"disconnected|%@", error.localizedDescription ?: @"could not connect"]];
+    if (self.wantConnection) [self.central connectPeripheral:peripheral options:nil];
+}
+
+- (void)centralManager:(CBCentralManager*)central didDisconnectPeripheral:(CBPeripheral*)peripheral error:(NSError*)error
+{
+    if (peripheral != self.peripheral) return;
+    [self state:[NSString stringWithFormat:@"disconnected|%@", error.localizedDescription ?: @"link closed"]];
+    // A pending connect has no timeout: iOS reconnects when the strap is worn again.
+    if (self.wantConnection) [self.central connectPeripheral:peripheral options:nil];
+}
+
+- (void)peripheral:(CBPeripheral*)peripheral didDiscoverServices:(NSError*)error
+{
+    for (CBService* s in peripheral.services)
+    {
+        if ([s.UUID isEqual:[TMHeart heartService]])
+        {
+            [peripheral discoverCharacteristics:@[[TMHeart measurement]] forService:s];
+        }
+    }
+}
+
+- (void)peripheral:(CBPeripheral*)peripheral didDiscoverCharacteristicsForService:(CBService*)service error:(NSError*)error
+{
+    for (CBCharacteristic* c in service.characteristics)
+    {
+        if ([c.UUID isEqual:[TMHeart measurement]])
+        {
+            [peripheral setNotifyValue:YES forCharacteristic:c];
+            [self state:[NSString stringWithFormat:@"ready|%@", [self deviceName]]];
+        }
+    }
+}
+
+- (void)peripheral:(CBPeripheral*)peripheral didUpdateValueForCharacteristic:(CBCharacteristic*)c error:(NSError*)error
+{
+    NSData* data = c.value;
+    if (error != nil || data == nil || self.receiver.length == 0) return;
+    const unsigned char* bytes = (const unsigned char*)data.bytes;
+    NSMutableString* hex = [NSMutableString stringWithCapacity:data.length * 2];
+    for (NSUInteger i = 0; i < data.length; i++) [hex appendFormat:@"%02X", bytes[i]];
+    UnitySendMessage(self.receiver.UTF8String, "OnHeartData", hex.UTF8String);
+}
+
+@end
+
+extern "C" {
+
+void TMHeart_Connect(const char* receiverObject)
+{
+    TMHeart* h = [TMHeart shared];
+    h.receiver = TMString(receiverObject);
+    [h connect];
+}
+
+void TMHeart_Disconnect()
+{
+    [[TMHeart shared] disconnect];
+}
+
+}

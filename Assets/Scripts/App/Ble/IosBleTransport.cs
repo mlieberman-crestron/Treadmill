@@ -13,7 +13,7 @@ namespace Treadmill.App.Ble
     /// </summary>
     public sealed class IosBleTransport : IFtmsTransport
     {
-        const string ReceiverName = "TreadmillBleReceiver";
+        const string ReceiverName = BleReceiver.ObjectName;
 
 #if UNITY_IOS && !UNITY_EDITOR
         [DllImport("__Internal")] static extern void TMBle_Init(string receiverObject, string nameHint);
@@ -43,14 +43,7 @@ namespace Treadmill.App.Ble
         /// <param name="nameHint">Also accept a device whose name contains this, even if it does not advertise FTMS.</param>
         public IosBleTransport(string nameHint)
         {
-            var go = GameObject.Find(ReceiverName);
-            if (go == null)
-            {
-                go = new GameObject(ReceiverName);
-                UnityEngine.Object.DontDestroyOnLoad(go);
-                go.AddComponent<BleReceiver>();
-            }
-            go.GetComponent<BleReceiver>().Owner = this;
+            BleReceiver.Get().Owner = this;
 #if UNITY_IOS && !UNITY_EDITOR
             TMBle_Init(ReceiverName, nameHint ?? "");
 #endif
@@ -125,7 +118,35 @@ namespace Treadmill.App.Ble
     /// <summary>Target of UnitySendMessage calls from the native plugin.</summary>
     public sealed class BleReceiver : MonoBehaviour
     {
+        public const string ObjectName = "TreadmillBleReceiver";
+
         public IosBleTransport Owner;
+        public IosHeartStrap Heart;
+
+        /// <summary>The one receiver object, created on first use.</summary>
+        public static BleReceiver Get()
+        {
+            var go = GameObject.Find(ObjectName);
+            if (go == null)
+            {
+                go = new GameObject(ObjectName);
+                DontDestroyOnLoad(go);
+                go.AddComponent<BleReceiver>();
+            }
+            return go.GetComponent<BleReceiver>();
+        }
+
+        [UnityEngine.Scripting.Preserve]
+        public void OnHeartState(string message)
+        {
+            if (Heart != null) Heart.HandleState(message);
+        }
+
+        [UnityEngine.Scripting.Preserve]
+        public void OnHeartData(string message)
+        {
+            if (Heart != null) Heart.HandleData(message);
+        }
 
         [UnityEngine.Scripting.Preserve]
         public void OnBleState(string message)

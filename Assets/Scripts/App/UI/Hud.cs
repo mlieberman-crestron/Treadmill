@@ -85,7 +85,7 @@ namespace Treadmill.App.UI
 
         void DrawMenu()
         {
-            float w = 700, h = 830, x = (width - w) / 2, y = (CanvasHeight - h) / 2;
+            float w = 700, h = 890, x = (width - w) / 2, y = (CanvasHeight - h) / 2;
             Box(new Rect(x, y, w, h), PanelStrong);
             Text(new Rect(x, y + 34, w, 70), app.Route.Name, 56, Color.white, TextAnchor.MiddleCenter, true);
             RouteProfile r = app.Route;
@@ -128,11 +128,11 @@ namespace Treadmill.App.UI
                     if (Button(new Rect(x + 60, cy + 60, w - 120, 96), "Start hike", Good, 38)) app.StartHike();
                     Text(new Rect(x, cy + 160, w, 30), "You start the belt and set the speed. The app sets the incline.", 20, Muted, TextAnchor.MiddleCenter, false);
                 }
-                if (Button(new Rect(x + w - 190, y + h - 78, 140, 44), "Disconnect", new Color(0.35f, 0.38f, 0.42f), 20)) app.DisconnectTreadmill();
+                if (Button(new Rect(x + w - 190, y + h - 134, 140, 44), "Disconnect", new Color(0.35f, 0.38f, 0.42f), 20)) app.DisconnectTreadmill();
             }
 
             // settings rows
-            float sy = y + h - 320;
+            float sy = y + h - 376;
             Text(new Rect(x + 50, sy, 250, 40), "Incline strength", 24, Muted, TextAnchor.MiddleLeft, false);
             if (Button(new Rect(x + 300, sy, 56, 44), "–", new Color(0.3f, 0.34f, 0.4f), 28))
                 app.Incline.DifficultyScale = Mathf.Max(0.5f, (float)app.Incline.DifficultyScale - 0.1f);
@@ -174,6 +174,28 @@ namespace Treadmill.App.UI
             Text(new Rect(x + 50, sy, 250, 40), "Units", 24, Muted, TextAnchor.MiddleLeft, false);
             if (Button(new Rect(x + 300, sy, 190, 44), app.Imperial ? "mph · mi · ft" : "km/h · km · m", new Color(0.3f, 0.34f, 0.4f), 20))
                 app.Imperial = !app.Imperial;
+
+            sy += 56;
+            Text(new Rect(x + 50, sy, 250, 40), "Max heart rate", 24, Muted, TextAnchor.MiddleLeft, false);
+            if (Button(new Rect(x + 300, sy, 56, 44), "–", new Color(0.3f, 0.34f, 0.4f), 28)) app.SetMaxHeartRate(app.MaxHeartRate - 5);
+            Text(new Rect(x + 360, sy, 110, 44), app.MaxHeartRate.ToString(), 28, Color.white, TextAnchor.MiddleCenter, true);
+            if (Button(new Rect(x + 474, sy, 56, 44), "+", new Color(0.3f, 0.34f, 0.4f), 28)) app.SetMaxHeartRate(app.MaxHeartRate + 5);
+            Text(new Rect(x + 540, sy, 150, 44), StrapText(), 18, app.Heart.StrapLive ? Good : Muted, TextAnchor.MiddleLeft, false);
+        }
+
+        /// <summary>Short status of the heart-rate strap for the menu.</summary>
+        string StrapText()
+        {
+            if (app.Heart.StrapLive) return app.Heart.StrapBpm > 0 ? "Strap: " + app.Heart.StrapBpm + " bpm" : "Strap: no contact";
+            if (app.Strap == null) return "Strap: iPad only";
+            switch (app.Strap.State)
+            {
+                case TransportState.Connecting:
+                case TransportState.Ready: return "Strap: connecting";
+                case TransportState.Unauthorized: return "Strap: allow\nBluetooth";
+                case TransportState.Unavailable: return "Strap: Bluetooth off";
+                default: return "Strap: searching";
+            }
         }
 
         static string ConnectionText(FtmsTreadmill t)
@@ -322,21 +344,22 @@ namespace Treadmill.App.UI
 
         void DrawHeartRate(Rect r)
         {
-            FtmsTreadmill t = app.Treadmill;
             Box(r, Panel);
             Text(new Rect(r.x + 20, r.y + 8, 200, 26), "HEART RATE", 18, Muted, TextAnchor.MiddleLeft, true);
-            if (t != null && t.HasHeartRate)
+            int bpm = app.HeartRateBpm;
+            Text(new Rect(r.x + 160, r.y + 8, 125, 26), app.Heart.StrapLive ? "STRAP" : (bpm > 0 ? "TREADMILL" : ""), 14, Muted, TextAnchor.MiddleRight, true);
+            if (bpm > 0)
             {
-                int zone = HeartRateZones.ZoneFor(t.HeartRateBpm, app.MaxHeartRate);
+                int zone = HeartRateZones.ZoneFor(bpm, app.MaxHeartRate);
                 Box(new Rect(r.x, r.y, 10, r.height), ZoneColors[zone]);
-                Text(new Rect(r.x + 20, r.y + 30, 150, 64), t.HeartRateBpm.ToString(), 56, Color.white, TextAnchor.MiddleLeft, true);
+                Text(new Rect(r.x + 20, r.y + 30, 150, 64), bpm.ToString(), 56, Color.white, TextAnchor.MiddleLeft, true);
                 Text(new Rect(r.x + 140, r.y + 52, 60, 30), "bpm", 20, Muted, TextAnchor.MiddleLeft, false);
                 Text(new Rect(r.x + 170, r.y + 34, 115, 56), HeartRateZones.Names[zone], 28, ZoneColors[zone], TextAnchor.MiddleRight, true);
             }
             else
             {
                 Text(new Rect(r.x + 20, r.y + 30, 80, 64), "--", 56, Muted, TextAnchor.MiddleLeft, true);
-                Text(new Rect(r.x + 96, r.y + 36, 196, 56), "Pair a chest strap with\nthe treadmill console", 16, Muted, TextAnchor.MiddleLeft, false);
+                Text(new Rect(r.x + 96, r.y + 36, 196, 56), app.Heart.StrapLive ? "Strap has no\nskin contact" : "Put on your Bluetooth\nheart strap", 16, Muted, TextAnchor.MiddleLeft, false);
             }
         }
 
@@ -394,7 +417,8 @@ namespace Treadmill.App.UI
             if (s.HasHeartRate)
             {
                 Text(new Rect(x + 50, hy + 40, w - 100, 40),
-                    "Average " + s.AverageHeartRate + " bpm     Max " + s.MaxHeartRate + " bpm     Min " + s.MinHeartRate + " bpm",
+                    "Average " + s.AverageHeartRate + " bpm     Max " + s.MaxHeartRate + " bpm     Min " + s.MinHeartRate + " bpm     "
+                        + (app.HikeUsedStrap ? "(strap)" : "(treadmill grips)"),
                     26, Color.white, TextAnchor.MiddleLeft, true);
                 float zw = (w - 100 - 4 * 8) / 5f;
                 for (int z = 1; z <= 5; z++)
@@ -403,13 +427,13 @@ namespace Treadmill.App.UI
                     Box(zr, new Color(1f, 1f, 1f, 0.06f));
                     Box(new Rect(zr.x, zr.y, zr.width, 5), ZoneColors[z]);
                     Text(new Rect(zr.x, zr.y + 8, zr.width, 26), HeartRateZones.Names[z], 18, ZoneColors[z], TextAnchor.MiddleCenter, true);
-                    Text(new Rect(zr.x, zr.y + 34, zr.width, 26), Units.Time(s.ZoneSeconds[z]), 22, Color.white, TextAnchor.MiddleCenter, false);
+                    Text(new Rect(zr.x, zr.y + 34, zr.width, 26), Units.Time(s.ZoneSeconds[z] + (z == 1 ? s.ZoneSeconds[0] : 0)), 22, Color.white, TextAnchor.MiddleCenter, false);
                 }
             }
             else
             {
                 Text(new Rect(x + 50, hy + 44, w - 100, 60),
-                    "No heart rate was recorded. Pair a chest strap with the treadmill console and\naverage, max, min and time in each zone will show here.",
+                    "No heart rate was recorded. Wear a Bluetooth heart strap and the app picks it up by itself:\naverage, max, min and time in each zone will show here.",
                     20, Muted, TextAnchor.UpperLeft, false);
             }
 

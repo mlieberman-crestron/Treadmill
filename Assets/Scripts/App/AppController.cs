@@ -38,6 +38,24 @@ namespace Treadmill.App
         public int PaceLevel = PaceLevels.Default;
         public int MaxHeartRate = 180;
 
+        /// <summary>Chooses between a strap linked to the app and the treadmill's own heart rate.</summary>
+        public HeartRateSource Heart { get; private set; }
+
+        /// <summary>The Bluetooth strap link, or null where Bluetooth is not available (editor).</summary>
+        public IosHeartStrap Strap { get; private set; }
+
+        /// <summary>Heart rate shown and recorded right now, or 0 when there is none.</summary>
+        public int HeartRateBpm { get; private set; }
+
+        /// <summary>True if any of this hike's heart rate came from the strap.</summary>
+        public bool HikeUsedStrap { get; private set; }
+
+        public void SetMaxHeartRate(int bpm)
+        {
+            MaxHeartRate = Mathf.Clamp(bpm, 120, 220);
+            PlayerPrefs.SetInt("maxHeartRate", MaxHeartRate);
+        }
+
         /// <summary>Simulator only: multiplies how fast the hike passes, for quick testing.</summary>
         public int FastForward = 1;
 
@@ -59,6 +77,15 @@ namespace Treadmill.App
             Application.targetFrameRate = 60;
             UnityEngine.Screen.sleepTimeout = SleepTimeout.NeverSleep;
             QualitySettings.antiAliasing = 4;
+
+            MaxHeartRate = Mathf.Clamp(PlayerPrefs.GetInt("maxHeartRate", MaxHeartRate), 120, 220);
+            Heart = new HeartRateSource();
+            if (IosBleTransport.IsSupported)
+            {
+                // Looks for a strap from launch and reconnects by itself, independent of the treadmill link.
+                Strap = new IosHeartStrap(Heart);
+                Strap.Connect();
+            }
 
             Route = RouteLibrary.EagleRidge();
             Incline = new InclineController();
@@ -104,6 +131,7 @@ namespace Treadmill.App
         {
             Session = new WorkoutSession(Route);
             Incline.Resume();
+            HikeUsedStrap = false;
             Screen = AppScreen.Hiking;
         }
 
@@ -152,12 +180,16 @@ namespace Treadmill.App
             DisplaySpeedKmh += (speed - DisplaySpeedKmh) * (1 - Mathf.Exp(-5f * dt));
             if (DisplaySpeedKmh < 0.02 && speed <= 0) DisplaySpeedKmh = 0;
 
+            Heart.Tick(dt);
+            int treadmillHeart = Treadmill != null && Treadmill.IsReady && Treadmill.SecondsSinceData < 5 ? Treadmill.HeartRateBpm : 0;
+            HeartRateBpm = Heart.Best(treadmillHeart);
+
             double routeGrade = 0;
             if (Screen == AppScreen.Hiking)
             {
                 int energy = Treadmill != null && Treadmill.HasEnergy ? Treadmill.TotalEnergyKcal : -1;
-                int heart = Treadmill != null && Treadmill.IsReady && Treadmill.SecondsSinceData < 5 ? Treadmill.HeartRateBpm : 0;
-                Session.Update(dt * FastForward, DisplaySpeedKmh, incline, energy, heart, MaxHeartRate);
+                if (Heart.StrapLive && HeartRateBpm > 0) HikeUsedStrap = true;
+                Session.Update(dt * FastForward, DisplaySpeedKmh, incline, energy, HeartRateBpm, MaxHeartRate);
                 double lead = DisplaySpeedKmh / 3.6 * InclineLeadSeconds * FastForward;
                 routeGrade = Route.GradePercentAt(Session.DistanceM + lead);
                 Cue = PaceCoach.CueFor(Route, Session.DistanceM, speed, PaceLevel);
@@ -183,6 +215,7 @@ namespace Treadmill.App
         void OnDestroy()
         {
             if (Treadmill != null) Treadmill.Disconnect();
+            if (Strap != null) Strap.Disconnect();
         }
     }
 }
