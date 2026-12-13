@@ -14,15 +14,17 @@ namespace Treadmill.Core.Tests
         public void EagleRidge_HasExpectedShape()
         {
             RouteProfile r = RouteLibrary.EagleRidge();
-            Assert.That(r.LengthM, Is.EqualTo(3000).Within(1e-6));
+            Assert.That(r.LengthM, Is.EqualTo(3300).Within(1e-6));
+            Assert.That(r.SegmentAt(0).Name, Is.EqualTo("Warm-up"));
+            Assert.That(r.GradePercentAt(100), Is.EqualTo(0).Within(1e-9));
             Assert.That(r.TotalAscentM, Is.InRange(180, 200));
             Assert.That(r.ElevationGainAt(r.LengthM), Is.EqualTo(r.TotalAscentM).Within(1e-6));
-            Assert.That(r.SegmentAt(1500).Name, Is.EqualTo("Saddle traverse"));
+            Assert.That(r.SegmentAt(1800).Name, Is.EqualTo("Saddle traverse"));
             for (double d = 0; d < r.LengthM - 5; d += 5)
             {
                 Assert.That(r.GradePercentAt(d), Is.InRange(0, 14.01));
-                // Smoothed: never more than about 1.5 % change per 5 m.
-                Assert.That(Math.Abs(r.GradePercentAt(d + 5) - r.GradePercentAt(d)), Is.LessThan(1.6).Or.EqualTo(0), "at " + d);
+                // Smoothed: never more than about 0.6 % change per 5 m.
+                Assert.That(Math.Abs(r.GradePercentAt(d + 5) - r.GradePercentAt(d)), Is.LessThan(0.6), "at " + d);
             }
         }
 
@@ -122,7 +124,7 @@ namespace Treadmill.Core.Tests
             Assert.That(maxIncline, Is.EqualTo(14.0).Within(0.01));
             Assert.That(worstLag, Is.LessThan(4.0), "deck should stay close to the trail grade");
             Assert.That(session.ClimbedM, Is.EqualTo(route.TotalAscentM).Within(12));
-            Assert.That(session.MovingTimeS, Is.EqualTo(3000 / (5.0 / 3.6)).Within(30));
+            Assert.That(session.MovingTimeS, Is.EqualTo(3300 / (5.0 / 3.6)).Within(30));
             Assert.That(session.EnergyKcal, Is.GreaterThan(150));
         }
 
@@ -130,15 +132,65 @@ namespace Treadmill.Core.Tests
         public void PaceCoach_Cues()
         {
             RouteProfile route = RouteLibrary.EagleRidge();
-            Assert.That(PaceCoach.CueFor(route, 10, 0).Kind, Is.EqualTo(PaceCueKind.StartBelt));
-            Assert.That(PaceCoach.CueFor(route, 100, 5.1).Kind, Is.EqualTo(PaceCueKind.OnPace));
-            Assert.That(PaceCoach.CueFor(route, 100, 3.0).Kind, Is.EqualTo(PaceCueKind.SpeedUp));
-            Assert.That(PaceCoach.CueFor(route, 100, 6.5).Kind, Is.EqualTo(PaceCueKind.SlowDown));
-            PaceCue up = PaceCoach.CueFor(route, 920, 5.2); // 30 m before Switchbacks
+            const double mph = Units.KmPerMile;
+            // Level 3: Stroll 1.6–1.9, Steady 2.0–2.3, Brisk 2.4–2.7, Push 2.8–3.1 mph.
+            Assert.That(PaceLevels.RangeText(3, PaceBand.Stroll, true), Is.EqualTo("1.6–1.9 mph"));
+            Assert.That(PaceLevels.RangeText(3, PaceBand.Brisk, true), Is.EqualTo("2.4–2.7 mph"));
+            Assert.That(PaceLevels.RangeText(3, PaceBand.Push, true), Is.EqualTo("2.8–3.1 mph"));
+            // One level up shifts every band by 0.5 mph.
+            Assert.That(PaceLevels.RangeText(4, PaceBand.Brisk, true), Is.EqualTo("2.9–3.2 mph"));
+            Assert.That(PaceLevels.MinMph(1, PaceBand.Stroll), Is.GreaterThan(0.5));
+
+            PaceCue start = PaceCoach.CueFor(route, 10, 0, 3);
+            Assert.That(start.Kind, Is.EqualTo(PaceCueKind.StartBelt));
+            Assert.That(start.Band, Is.EqualTo(PaceBand.Stroll), "the route opens with a warm-up");
+
+            // Trailhead meadow (Brisk) at 400 m.
+            Assert.That(PaceCoach.CueFor(route, 400, 2.5 * mph, 3).Kind, Is.EqualTo(PaceCueKind.OnPace));
+            Assert.That(PaceCoach.CueFor(route, 400, 2.4 * mph - 0.06, 3).Kind, Is.EqualTo(PaceCueKind.OnPace), "treadmill rounding");
+            Assert.That(PaceCoach.CueFor(route, 400, 2.2 * mph, 3).Kind, Is.EqualTo(PaceCueKind.SpeedUp));
+            Assert.That(PaceCoach.CueFor(route, 400, 3.1 * mph, 3).Kind, Is.EqualTo(PaceCueKind.SlowDown));
+            Assert.That(PaceCoach.CueFor(route, 400, 3.1 * mph, 4).Kind, Is.EqualTo(PaceCueKind.OnPace));
+
+            PaceCue up = PaceCoach.CueFor(route, 1220, 3.0 * mph, 3); // 30 m before Switchbacks
             Assert.That(up.Kind, Is.EqualTo(PaceCueKind.Upcoming));
             Assert.That(up.SegmentName, Is.EqualTo("Switchbacks"));
-            Assert.That(up.TargetSpeedKmh, Is.EqualTo(4.2));
+            Assert.That(up.Band, Is.EqualTo(PaceBand.Stroll));
             Assert.That(up.InMetres, Is.EqualTo(30).Within(1e-6));
+        }
+
+        [Test]
+        public void SummaryStats_TrackTimeSpeedClimbAndHeartZones()
+        {
+            var s = new WorkoutSession(RouteLibrary.EagleRidge());
+            for (int i = 0; i < 100; i++) s.Update(0.1, 0, 0, -1, 80, 180);       // 10 s before the belt starts: not counted
+            for (int i = 0; i < 6000; i++) s.Update(0.1, 3.6, 0, -1, 100, 180);   // 10 min flat at 1 m/s, zone 1
+            for (int i = 0; i < 600; i++) s.Update(0.1, 0, 5, -1, 110, 180);      // 1 min paused, zone 2
+            for (int i = 0; i < 6000; i++) s.Update(0.1, 7.2, 5, -1, 150, 180);   // 10 min at 2 m/s up 5 %, zone 4
+
+            Assert.That(s.TotalTimeS, Is.EqualTo(1260).Within(0.01));
+            Assert.That(s.MovingTimeS, Is.EqualTo(1200).Within(0.01));
+            Assert.That(s.StoppedTimeS, Is.EqualTo(60).Within(0.01));
+            Assert.That(s.DistanceM, Is.EqualTo(1800).Within(0.01));
+            Assert.That(s.MaxSpeedKmh, Is.EqualTo(7.2));
+            Assert.That(s.AverageSpeedKmh, Is.EqualTo(5.4).Within(1e-6));
+            Assert.That(s.MovingPaceMinPerKm, Is.EqualTo(20.0 / 1.8).Within(1e-6));
+            Assert.That(s.ClimbedM, Is.EqualTo(60).Within(0.01));
+            Assert.That(s.ClimbingTimeS, Is.EqualTo(600).Within(0.01));
+            Assert.That(s.ClimbRateMPerHour, Is.EqualTo(360).Within(0.1));
+            Assert.That(s.MaxInclinePercent, Is.EqualTo(5));
+            Assert.That(s.AverageInclinePercent, Is.EqualTo(60.0 / 1800 * 100).Within(1e-6));
+
+            Assert.That(s.HasHeartRate, Is.True);
+            Assert.That(s.MaxHeartRate, Is.EqualTo(150));
+            Assert.That(s.MinHeartRate, Is.EqualTo(100));
+            Assert.That(s.AverageHeartRate, Is.EqualTo((int)Math.Round((100 * 600 + 110 * 60 + 150 * 600) / 1260.0)));
+            Assert.That(s.ZoneSeconds[1], Is.EqualTo(600).Within(0.01));
+            Assert.That(s.ZoneSeconds[2], Is.EqualTo(60).Within(0.01));
+            Assert.That(s.ZoneSeconds[4], Is.EqualTo(600).Within(0.01));
+            Assert.That(Units.Pace(s.MovingPaceMinPerKm, true), Is.EqualTo("17:53 /mi"));
+
+            Assert.That(new WorkoutSession(RouteLibrary.EagleRidge()).HasHeartRate, Is.False);
         }
 
         [Test]
@@ -148,6 +200,54 @@ namespace Treadmill.Core.Tests
             Assert.That(Units.Time(3725), Is.EqualTo("1:02:05"));
             Assert.That(HeartRateZones.ZoneFor(130, 180), Is.EqualTo(3));
             Assert.That(HeartRateZones.ZoneFor(0, 180), Is.EqualTo(0));
+        }
+    
+        [Test]
+        public void HeartRateMeasurement_ParsesStrapPackets()
+        {
+            // Suunto Smart Sensor style: 8-bit value, contact detected, RR intervals present.
+            Assert.That(HeartRateMeasurement.ParseBpm(new byte[] { 0x16, 67, 0x7A, 0x03 }), Is.EqualTo(67));
+            // 16-bit value.
+            Assert.That(HeartRateMeasurement.ParseBpm(new byte[] { 0x01, 0x2C, 0x01 }), Is.EqualTo(300));
+            // Contact detection supported, no contact: the number is not to be trusted.
+            Assert.That(HeartRateMeasurement.ParseBpm(new byte[] { 0x04, 80 }), Is.EqualTo(0));
+            Assert.That(HeartRateMeasurement.ParseBpm(new byte[] { 0x00 }), Is.EqualTo(0));
+            Assert.That(HeartRateMeasurement.ParseBpm(null), Is.EqualTo(0));
+        }
+
+        [Test]
+        public void HeartRateSource_PrefersLiveStrapOverTreadmill()
+        {
+            var source = new HeartRateSource();
+            Assert.That(source.Best(92), Is.EqualTo(92), "treadmill grips are used when there is no strap");
+
+            source.OnStrapMeasurement(new byte[] { 0x16, 114 });
+            source.Tick(1);
+            Assert.That(source.StrapLive, Is.True);
+            Assert.That(source.Best(92), Is.EqualTo(114));
+            Assert.That(source.Best(0), Is.EqualTo(114));
+
+            source.Tick(HeartRateSource.StaleAfterS + 1);
+            Assert.That(source.StrapLive, Is.False, "a silent strap times out");
+            Assert.That(source.Best(92), Is.EqualTo(92));
+
+            source.OnStrapMeasurement(new byte[] { 0x16, 120 });
+            source.OnStrapLost();
+            Assert.That(source.Best(0), Is.EqualTo(0));
+        }
+    
+        [Test]
+        public void PaceCue_HeadsUpKeepsTheCurrentBand()
+        {
+            RouteProfile route = RouteLibrary.EagleRidge();
+            // 30 m before the end of the first segment (Stroll), with Steady coming next.
+            double d = route.Segments[0].EndM - 30;
+            PaceCue cue = PaceCoach.CueFor(route, d, 4.0, 4);
+            Assert.That(cue.Kind, Is.EqualTo(PaceCueKind.Upcoming));
+            Assert.That(cue.Band, Is.EqualTo(route.Segments[1].Band));
+            Assert.That(cue.CurrentBand, Is.EqualTo(route.Segments[0].Band));
+            Assert.That(cue.CurrentMinKmh, Is.EqualTo(PaceLevels.MinKmh(4, route.Segments[0].Band)).Within(1e-9));
+            Assert.That(cue.CurrentMaxKmh, Is.LessThan(cue.MinKmh));
         }
     }
 }

@@ -62,6 +62,15 @@ namespace Treadmill.Core.Workout
             return (Math.Round(metres / 5.0) * 5).ToString("0") + " m";
         }
 
+        /// <summary>Pace as minutes:seconds per mile or per kilometre, from minutes per kilometre.</summary>
+        public static string Pace(double minPerKm, bool imperial)
+        {
+            if (minPerKm <= 0) return "--";
+            double minutes = imperial ? minPerKm * KmPerMile : minPerKm;
+            int total = (int)Math.Round(minutes * 60);
+            return (total / 60) + ":" + (total % 60).ToString("00") + (imperial ? " /mi" : " /km");
+        }
+
         public static string Time(double seconds)
         {
             int s = (int)seconds;

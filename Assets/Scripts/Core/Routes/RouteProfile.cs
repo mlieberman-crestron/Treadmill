@@ -3,25 +3,34 @@ using System.Collections.Generic;
 
 namespace Treadmill.Core.Routes
 {
-    /// <summary>One named stretch of trail with a steady grade and a suggested walking speed.</summary>
+    /// <summary>How hard a stretch should feel. The speeds behind each band come from the user's pace level.</summary>
+    public enum PaceBand
+    {
+        Stroll,
+        Steady,
+        Brisk,
+        Push,
+    }
+
+    /// <summary>One named stretch of trail with a steady grade and the effort it calls for.</summary>
     public sealed class RouteSegment
     {
         public string Name;
         public double LengthM;
         public double GradePercent;
-        public double SuggestedSpeedKmh;
+        public PaceBand Band;
 
         /// <summary>Filled in by <see cref="RouteProfile"/>.</summary>
         public double StartM;
 
         public double EndM { get { return StartM + LengthM; } }
 
-        public RouteSegment(string name, double lengthM, double gradePercent, double suggestedSpeedKmh)
+        public RouteSegment(string name, double lengthM, double gradePercent, PaceBand band)
         {
             Name = name;
             LengthM = lengthM;
             GradePercent = gradePercent;
-            SuggestedSpeedKmh = suggestedSpeedKmh;
+            Band = band;
         }
     }
 
@@ -32,7 +41,8 @@ namespace Treadmill.Core.Routes
     public sealed class RouteProfile
     {
         const double SampleStepM = 5.0;
-        const double SmoothingWindowM = 50.0;
+        // About two minutes of walking: a 10 % jump between stretches becomes roughly half a percent every 5 to 6 seconds.
+        const double SmoothingWindowM = 120.0;
 
         readonly double[] elevation; // at i * SampleStepM, relative to StartElevationM
         readonly double[] grade; // percent, between sample i and i + 1
@@ -118,21 +128,26 @@ namespace Treadmill.Core.Routes
 
     public static class RouteLibrary
     {
-        /// <summary>The first route: 3 km to a summit with about 190 m of climbing.</summary>
+        /// <summary>
+        /// The first route: a flat 300 m warm-up, then 3 km to a summit with about 190 m of climbing.
+        /// Flats are brisk, climbs ease off, and the steepest pitches are a stroll.
+        /// </summary>
         public static RouteProfile EagleRidge()
         {
             return new RouteProfile("Eagle Ridge Summit", 1450, new List<RouteSegment>
             {
-                new RouteSegment("Trailhead meadow", 300, 1.0, 5.0),
-                new RouteSegment("Pine forest climb", 400, 5.0, 4.8),
-                new RouteSegment("Creek flat", 250, 1.5, 5.2),
-                new RouteSegment("Switchbacks", 450, 9.0, 4.2),
-                new RouteSegment("Saddle traverse", 300, 3.0, 5.0),
-                new RouteSegment("Rock staircase", 350, 12.0, 3.6),
-                new RouteSegment("Alpine meadow", 250, 2.0, 5.0),
-                new RouteSegment("Ridge push", 400, 10.0, 4.0),
-                new RouteSegment("Summit scramble", 200, 14.0, 3.2),
-                new RouteSegment("Summit", 100, 2.0, 4.0),
+                new RouteSegment("Warm-up", 150, 0.0, PaceBand.Stroll),
+                new RouteSegment("Easy start", 150, 0.0, PaceBand.Steady),
+                new RouteSegment("Trailhead meadow", 300, 1.0, PaceBand.Brisk),
+                new RouteSegment("Pine forest climb", 400, 5.0, PaceBand.Steady),
+                new RouteSegment("Creek flat", 250, 1.5, PaceBand.Push),
+                new RouteSegment("Switchbacks", 450, 9.0, PaceBand.Stroll),
+                new RouteSegment("Saddle traverse", 300, 3.0, PaceBand.Brisk),
+                new RouteSegment("Rock staircase", 350, 12.0, PaceBand.Stroll),
+                new RouteSegment("Alpine meadow", 250, 2.0, PaceBand.Brisk),
+                new RouteSegment("Ridge push", 400, 10.0, PaceBand.Stroll),
+                new RouteSegment("Summit scramble", 200, 14.0, PaceBand.Stroll),
+                new RouteSegment("Summit", 100, 2.0, PaceBand.Steady),
             });
         }
     }

@@ -6,11 +6,11 @@ This is the first prototype: one hiking route on iPad, built in Unity 6.3 LTS, t
 
 ## What works in this cut
 
-- **One route, Eagle Ridge Summit.** 3 km with about 190 m of climbing, in ten named stretches from a trailhead meadow to a summit scramble at 14%.
+- **One route, Eagle Ridge Summit.** a flat 300 m warm-up, then 3 km with about 190 m of climbing, from a trailhead meadow to a summit scramble at 14%.
 - **Your belt speed moves you.** The camera walks the trail at the speed the treadmill reports.
 - **The trail drives the incline.** The app asks the treadmill for control and sets the deck to the trail's grade, rounded to the treadmill's 0.5% steps, with a strength setting (50 to 100% of the real grade) and a cap you choose.
 - **Big live stats.** Speed, incline, distance, metres climbed, time, calories, plus heart rate and zone when the treadmill reports it.
-- **Pace cues instead of speed control.** The XT385 accepts speed commands but ignores them, so the app tells you what speed suits each stretch and warns you before it changes. You press the buttons.
+- **Pace cues instead of speed control.** The XT385 accepts speed commands but ignores them, so the app tells you what speed suits each stretch and warns you before it changes. You press the buttons. You pick a pace level from 1 to 9 on the start screen. It sets the speed range of four effort bands (Stroll, Steady, Brisk, Push), and each stretch of trail calls for one of them. Level 3 puts Brisk at 2.4 to 2.7 mph, and each level adds 0.5 mph.
 - **A simulated treadmill.** It speaks the same Bluetooth bytes as the XT385, so the whole app runs in the Unity editor on Windows with no hardware.
 
 Not in this cut: the selfie avatar, a direct heart-rate strap connection, saving workouts, and real art. The world is low-poly shapes generated from code.

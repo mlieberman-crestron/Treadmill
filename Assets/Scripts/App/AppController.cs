@@ -33,7 +33,28 @@ namespace Treadmill.App
         public PaceCue Cue { get; private set; }
 
         public bool Imperial = true;
+
+        /// <summary>Pace level 1 to 9: sets the speed range of each effort band. See <see cref="PaceLevels"/>.</summary>
+        public int PaceLevel = PaceLevels.Default;
         public int MaxHeartRate = 180;
+
+        /// <summary>Chooses between a strap linked to the app and the treadmill's own heart rate.</summary>
+        public HeartRateSource Heart { get; private set; }
+
+        /// <summary>The Bluetooth strap link, or null where Bluetooth is not available (editor).</summary>
+        public IosHeartStrap Strap { get; private set; }
+
+        /// <summary>Heart rate shown and recorded right now, or 0 when there is none.</summary>
+        public int HeartRateBpm { get; private set; }
+
+        /// <summary>True if any of this hike's heart rate came from the strap.</summary>
+        public bool HikeUsedStrap { get; private set; }
+
+        public void SetMaxHeartRate(int bpm)
+        {
+            MaxHeartRate = Mathf.Clamp(bpm, 120, 220);
+            PlayerPrefs.SetInt("maxHeartRate", MaxHeartRate);
+        }
 
         /// <summary>Simulator only: multiplies how fast the hike passes, for quick testing.</summary>
         public int FastForward = 1;
@@ -56,6 +77,15 @@ namespace Treadmill.App
             Application.targetFrameRate = 60;
             UnityEngine.Screen.sleepTimeout = SleepTimeout.NeverSleep;
             QualitySettings.antiAliasing = 4;
+
+            MaxHeartRate = Mathf.Clamp(PlayerPrefs.GetInt("maxHeartRate", MaxHeartRate), 120, 220);
+            Heart = new HeartRateSource();
+            if (IosBleTransport.IsSupported)
+            {
+                // Looks for a strap from launch and reconnects by itself, independent of the treadmill link.
+                Strap = new IosHeartStrap(Heart);
+                Strap.Connect();
+            }
 
             Route = RouteLibrary.EagleRidge();
             Incline = new InclineController();
@@ -101,6 +131,7 @@ namespace Treadmill.App
         {
             Session = new WorkoutSession(Route);
             Incline.Resume();
+            HikeUsedStrap = false;
             Screen = AppScreen.Hiking;
         }
 
@@ -119,12 +150,16 @@ namespace Treadmill.App
         {
             if (e.Kind == FtmsStatusKind.TargetInclineChanged) Incline.OnTreadmillTargetChanged(e.Value);
             if (e.Kind == FtmsStatusKind.ControlPermissionLost || e.Kind == FtmsStatusKind.Reset) Incline.Forget();
+            // After a pause or stop the deck may have dropped, so send the incline afresh once the belt runs again.
+            if (e.Kind == FtmsStatusKind.StartedOrResumed || e.Kind == FtmsStatusKind.PausedByUser || e.Kind == FtmsStatusKind.StoppedByUser) Incline.Forget();
         }
 
         void OnCommandResult(byte opCode, FtmsResult result)
         {
-            // A refused incline command: forget it so the controller sends it again after re-requesting control.
-            if (opCode == (byte)FtmsOpCode.SetTargetInclination && result != FtmsResult.Success) Incline.Forget();
+            // Only "control not permitted" is worth an immediate retry (the client re-requests
+            // control first). The XT385 answers 00 while the deck is moving and 01 when it
+            // arrives, and re-sending on every 00 just floods it with the same command.
+            if (opCode == (byte)FtmsOpCode.SetTargetInclination && result == FtmsResult.ControlNotPermitted) Incline.Forget();
         }
 
         void Update()
@@ -145,14 +180,19 @@ namespace Treadmill.App
             DisplaySpeedKmh += (speed - DisplaySpeedKmh) * (1 - Mathf.Exp(-5f * dt));
             if (DisplaySpeedKmh < 0.02 && speed <= 0) DisplaySpeedKmh = 0;
 
+            Heart.Tick(dt);
+            int treadmillHeart = Treadmill != null && Treadmill.IsReady && Treadmill.SecondsSinceData < 5 ? Treadmill.HeartRateBpm : 0;
+            HeartRateBpm = Heart.Best(treadmillHeart);
+
             double routeGrade = 0;
             if (Screen == AppScreen.Hiking)
             {
                 int energy = Treadmill != null && Treadmill.HasEnergy ? Treadmill.TotalEnergyKcal : -1;
-                Session.Update(dt * FastForward, DisplaySpeedKmh, incline, energy);
+                if (Heart.StrapLive && HeartRateBpm > 0) HikeUsedStrap = true;
+                Session.Update(dt * FastForward, DisplaySpeedKmh, incline, energy, HeartRateBpm, MaxHeartRate);
                 double lead = DisplaySpeedKmh / 3.6 * InclineLeadSeconds * FastForward;
                 routeGrade = Route.GradePercentAt(Session.DistanceM + lead);
-                Cue = PaceCoach.CueFor(Route, Session.DistanceM, speed);
+                Cue = PaceCoach.CueFor(Route, Session.DistanceM, speed, PaceLevel);
                 if (Session.Finished) Screen = AppScreen.Summary;
             }
 
@@ -175,6 +215,7 @@ namespace Treadmill.App
         void OnDestroy()
         {
             if (Treadmill != null) Treadmill.Disconnect();
+            if (Strap != null) Strap.Disconnect();
         }
     }
 }

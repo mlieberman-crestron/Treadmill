@@ -54,7 +54,13 @@ jobs:
           key: Library-iOS-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
           restore-keys: Library-iOS-
 
+      # unity-builder can report failure after a good build: with a Personal
+      # licence it falls back to signing in, and its licence-return step then
+      # exits non-zero. So the step may fail softly, and the next step decides
+      # by checking that the Xcode project really exists.
       - name: Build with Unity
+        id: unity
+        continue-on-error: true
         uses: game-ci/unity-builder@v6
         with:
           targetPlatform: iOS
@@ -66,6 +72,14 @@ jobs:
             -bundleId ${{ vars.IOS_BUNDLE_ID }}
             -teamId ${{ vars.APPLE_TEAM_ID }}
             -buildNumber ${{ github.run_number }}
+
+      - name: Check Unity produced an Xcode project
+        run: |
+          if ! sudo test -d build/iOS/iOS/Unity-iPhone.xcodeproj; then
+            echo "::error::Unity did not produce build/iOS/iOS/Unity-iPhone.xcodeproj. Read the 'Build with Unity' log above."
+            exit 1
+          fi
+          echo "Xcode project found (unity-builder outcome: ${{ steps.unity.outcome }})."
 
       # A tarball keeps the executable bits on the scripts inside the Xcode project.
       - name: Pack Xcode project

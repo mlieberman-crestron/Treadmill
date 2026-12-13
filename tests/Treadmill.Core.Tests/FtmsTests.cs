@@ -126,6 +126,25 @@ namespace Treadmill.Core.Tests
         }
 
         [Test]
+        public void PendingReply_DoesNotCauseResends()
+        {
+            // Seen on the real XT385: 03 0A 00 is answered 80 03 00 while the deck moves.
+            SimulatedFtmsDevice sim;
+            var t = ConnectedSim(out sim);
+            sim.UserSetSpeed(4);
+            Run(t, 6);
+            int results = 0;
+            FtmsResult last = FtmsResult.Success;
+            t.CommandResult += (op, r) => { if (op == 0x03) { results++; last = r; } };
+            t.SetTargetInclination(5);
+            Run(t, 20);
+            Assert.That(results, Is.EqualTo(1));
+            Assert.That(last, Is.EqualTo(FtmsResult.AcceptedPending));
+            Assert.That(t.Log.FindAll(l => l.Contains("-> 2AD9 033200")).Count, Is.EqualTo(1));
+            Assert.That(t.InclinePercent, Is.EqualTo(5.0).Within(1e-9));
+        }
+
+        [Test]
         public void NewInclineRequest_ReplacesQueuedOne()
         {
             SimulatedFtmsDevice sim;
