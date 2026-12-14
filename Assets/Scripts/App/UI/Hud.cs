@@ -522,7 +522,7 @@ namespace Treadmill.App.UI
 
             float w = 520, h = 420, x = 24, y = 230;
             Box(new Rect(x, y, w, h), PanelStrong);
-            string head = t.DeviceName + "  ·  control " + (t.HasControl ? "granted" : "not held")
+            string head = t.DeviceName + "  ·  " + (t.HasControl ? "control granted" : t.BeltRunning ? "control not held" : "control is taken once the belt runs")
                 + "  ·  incline range " + t.InclineRange.Min.ToString("0.#") + "–" + t.InclineRange.Max.ToString("0.#") + "%";
             Text(new Rect(x + 14, y + 8, w - 28, 26), head, 16, Accent, TextAnchor.MiddleLeft, false);
             int lines = Mathf.Min(t.Log.Count, 17);
