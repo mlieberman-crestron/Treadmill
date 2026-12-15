@@ -110,6 +110,13 @@ namespace Treadmill.App.World
             }
         }
 
+        /// <summary>0 below "from", 1 above "to", easing smoothly in between.</summary>
+        static float Ramp(float from, float to, float x)
+        {
+            float t = Mathf.Clamp01((x - from) / (to - from));
+            return t * t * (3f - 2f * t);
+        }
+
         static double Min4(double a, double b, double c, double d)
         {
             return System.Math.Min(System.Math.Min(a, b), System.Math.Min(c, d));
@@ -233,18 +240,18 @@ namespace Treadmill.App.World
             float patch = (float)TerrainNoise.Unit(mid.x * 0.05 + 20, mid.z * 0.05 + 20);
             float fine = (float)TerrainNoise.Unit(mid.x * 0.23 + 70, mid.z * 0.23 + 70);
             float dry = (float)TerrainNoise.Unit(mid.x * 0.017 + 300, mid.z * 0.017 + 300);
-            Color32 low = MeshBuilder.Mix(ForestFloor, Grass, Mathf.SmoothStep(0.3f, 0.7f, patch));
-            low = MeshBuilder.Mix(low, Meadow, Mathf.SmoothStep(0.55f, 0.85f, dry) * 0.7f);
-            low = MeshBuilder.Mix(low, Moss, Mathf.SmoothStep(0.62f, 0.9f, fine) * 0.5f);
-            Color32 high = MeshBuilder.Mix(AlpineGrass, RockGrey, Mathf.SmoothStep(0.45f, 0.7f, patch));
-            Color32 ground = MeshBuilder.Mix(low, high, Mathf.SmoothStep(0.56f, 0.76f, alt + (fine - 0.5f) * 0.08f));
-            float snow = Mathf.SmoothStep(0.78f, 0.9f, alt + (patch - 0.5f) * 0.25f);
+            Color32 low = MeshBuilder.Mix(ForestFloor, Grass, Ramp(0.3f, 0.7f, patch));
+            low = MeshBuilder.Mix(low, Meadow, Ramp(0.55f, 0.85f, dry) * 0.7f);
+            low = MeshBuilder.Mix(low, Moss, Ramp(0.62f, 0.9f, fine) * 0.5f);
+            Color32 high = MeshBuilder.Mix(AlpineGrass, RockGrey, Ramp(0.45f, 0.7f, patch));
+            Color32 ground = MeshBuilder.Mix(low, high, Ramp(0.56f, 0.76f, alt + (fine - 0.5f) * 0.08f));
+            float snow = Ramp(0.78f, 0.9f, alt + (patch - 0.5f) * 0.25f);
             if (snow > 0.5f) return MeshBuilder.Shade(Snow, 0.95f + (float)TerrainNoise.Hash(hx, hz, 2) * 0.05f);
 
             // Trampled ground beside the dirt, fading out into the grass.
-            if (path < 3.2) ground = MeshBuilder.Mix(Shoulder, ground, Mathf.SmoothStep(1.5f, 3.2f, (float)path + (fine - 0.5f) * 1.2f));
+            if (path < 3.2) ground = MeshBuilder.Mix(Shoulder, ground, Ramp(1.5f, 3.2f, (float)path + (fine - 0.5f) * 1.2f));
             Color32 rock = MeshBuilder.Mix(RockGrey, RockWarm, fine);
-            ground = MeshBuilder.Mix(ground, rock, Mathf.SmoothStep(0.13f, 0.24f, steep));
+            ground = MeshBuilder.Mix(ground, rock, Ramp(0.13f, 0.24f, steep));
             return MeshBuilder.Shade(ground, 0.95f + (jitter - 0.92f) * 0.6f);
         }
 
@@ -301,9 +308,9 @@ namespace Treadmill.App.World
             float cx = x0 + i * Cell, cz = z0 + j * Cell;
             // Woods come in stands: pine on some slopes, leafy trees and birch on others (lower down only).
             float stand = (float)TerrainNoise.Unit(cx * 0.012 + 40, cz * 0.012 + 40);
-            float leafy = Mathf.SmoothStep(0.45f, 0.62f, stand) * Mathf.Clamp01(1.6f - alt * 3.2f);
+            float leafy = Ramp(0.45f, 0.62f, stand) * Mathf.Clamp01(1.6f - alt * 3.2f);
             // Glades: open patches with no trees, where the flowers are.
-            float glade = Mathf.SmoothStep(0.6f, 0.74f, (float)TerrainNoise.Unit(cx * 0.02 + 900, cz * 0.02 + 900));
+            float glade = Ramp(0.6f, 0.74f, (float)TerrainNoise.Unit(cx * 0.02 + 900, cz * 0.02 + 900));
 
             // Forest thins out toward the treeline at about 70 % of the climb,
             // and is thicker near the path where it is seen close up.
