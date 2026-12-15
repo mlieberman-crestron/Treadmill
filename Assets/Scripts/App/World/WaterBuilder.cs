@@ -75,7 +75,7 @@ namespace Treadmill.App.World
                 prevColor = color;
                 have = true;
             }
-            m.ToGameObject("Stream " + index, root, material);
+            m.ToGameObject("Stream " + index, root, material, false);
         }
 
         void BuildLake(TrailLake lake)
@@ -94,7 +94,7 @@ namespace Treadmill.App.World
             }
             var material = new Material(water);
             material.SetFloat("_Flow", 0.35f);
-            m.ToGameObject("Lake", root, material);
+            m.ToGameObject("Lake", root, material, false);
         }
 
         static Vector2 Uv(Vector3 p)

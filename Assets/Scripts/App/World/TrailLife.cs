@@ -86,7 +86,7 @@ namespace Treadmill.App.World
             animals.Clear();
             birds.Clear();
             // Something to see within the first minute, then at an easy rhythm.
-            nextBirds = 6f;
+            nextBirds = 12f;
             nextAnimal = 25f;
             nextHiker = 45f;
             nextFlock = 100f;
@@ -122,7 +122,7 @@ namespace Treadmill.App.World
                 if (nextBirds <= 0)
                 {
                     SpawnSmallBirds(userD);
-                    nextBirds = Range(14f, 45f);
+                    nextBirds = Range(35f, 90f);
                 }
                 if (nextFlock <= 0)
                 {
@@ -394,7 +394,7 @@ namespace Treadmill.App.World
             float d = userD + Range(12f, 32f);
             Vector3 centre = geo.PointAt(d), right = geo.RightAt(d), fwd = geo.ForwardAt(d);
             float side = rng.NextDouble() < 0.5 ? -1f : 1f;
-            int count = 1 + rng.Next(4);
+            int count = 1 + rng.Next(3);
             Color32 body = BirdBodies[rng.Next(BirdBodies.Length)];
             Vector3 from = centre + right * (side * Range(16f, 24f)) + fwd * Range(-6f, 6f) + Vector3.up * Range(3f, 7f);
             Vector3 to = centre - right * (side * Range(16f, 26f)) + fwd * Range(-4f, 12f) + Vector3.up * Range(3f, 8f);

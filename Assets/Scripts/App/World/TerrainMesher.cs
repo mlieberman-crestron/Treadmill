@@ -28,6 +28,22 @@ namespace Treadmill.App.World
         static readonly Color32 StreamBed = new Color32(104, 98, 88, 255);
         static readonly Color32 LakeBed = new Color32(98, 112, 104, 255);
         static readonly Color32 Sand = new Color32(176, 164, 128, 255);
+        static readonly Color32 Meadow = new Color32(150, 160, 78, 255);
+        static readonly Color32 Moss = new Color32(70, 124, 74, 255);
+        static readonly Color32 RockWarm = new Color32(146, 134, 118, 255);
+        static readonly Color32 Birch = new Color32(226, 222, 208, 255);
+        static readonly Color32 Leaf = new Color32(84, 150, 62, 255);
+        static readonly Color32 LeafDark = new Color32(52, 112, 56, 255);
+        static readonly Color32 LeafGold = new Color32(222, 172, 56, 255);
+        static readonly Color32 LeafRust = new Color32(204, 104, 48, 255);
+        static readonly Color32 Bush = new Color32(58, 110, 52, 255);
+        static readonly Color32 Blade = new Color32(118, 168, 70, 255);
+        static readonly Color32 BladeDry = new Color32(176, 170, 96, 255);
+        static readonly Color32[] Petals =
+        {
+            new Color32(250, 246, 236, 255), new Color32(246, 208, 64, 255), new Color32(170, 120, 220, 255),
+            new Color32(232, 96, 110, 255), new Color32(110, 150, 236, 255), new Color32(248, 150, 60, 255),
+        };
         static readonly Color32 Trunk = new Color32(92, 66, 44, 255);
         static readonly Color32 Pine = new Color32(38, 92, 58, 255);
         static readonly Color32 PineLight = new Color32(58, 118, 66, 255);
@@ -113,6 +129,7 @@ namespace Treadmill.App.World
                 {
                     MeshBuilder ground = null;
                     MeshBuilder scenery = null;
+                    MeshBuilder detail = null;
                     for (int i = ci; i < Mathf.Min(nx, ci + ChunkCells); i++)
                     {
                         for (int j = cj; j < Mathf.Min(nz, cj + ChunkCells); j++)
@@ -122,16 +139,19 @@ namespace Treadmill.App.World
                             {
                                 ground = new MeshBuilder();
                                 scenery = new MeshBuilder();
+                                detail = new MeshBuilder();
                             }
                             if (fine[i, j]) AddFineCell(ground, i, j, grid);
                             else AddQuad(ground, x0 + i * Cell, z0 + j * Cell, Cell, corner[i, j], corner[i + 1, j], corner[i + 1, j + 1], corner[i, j + 1]);
-                            Scatter(scenery, i, j);
+                            Scatter(scenery, detail, i, j);
                         }
                     }
                     if (ground == null) continue;
                     string id = (ci / ChunkCells) + "," + (cj / ChunkCells);
-                    ground.ToGameObject("Ground " + id, root, lit);
+                    ground.ToGameObject("Ground " + id, root, lit, false);
                     if (scenery.VertexCount > 0) scenery.ToGameObject("Scenery " + id, root, lit);
+                    // Grass, flowers and reeds are too small to be worth a shadow.
+                    if (detail.VertexCount > 0) detail.ToGameObject("Plants " + id, root, lit, false);
                 }
             }
         }
@@ -207,14 +227,25 @@ namespace Treadmill.App.World
             double path = (pa.PathDistance + pb.PathDistance + pc.PathDistance) / 3.0;
 
             if (water < 2.5 && stream > 3) return MeshBuilder.Shade(Sand, jitter);
-            if (steep > 0.2f) return MeshBuilder.Shade(RockGrey, jitter);
-            // Trampled ground beside the dirt.
-            if (path < 2.1) return MeshBuilder.Shade(Shoulder, jitter);
 
+            // Everything below blends instead of switching: meadow into forest floor,
+            // green into the dry grass of the high country, grass into rock and snow.
             float patch = (float)TerrainNoise.Unit(mid.x * 0.05 + 20, mid.z * 0.05 + 20);
-            if (alt > 0.82f && patch > 0.42f) return MeshBuilder.Shade(Snow, 0.96f + (float)TerrainNoise.Hash(hx, hz, 2) * 0.04f);
-            if (alt > 0.68f) return MeshBuilder.Shade(patch > 0.55f ? RockGrey : AlpineGrass, jitter);
-            return MeshBuilder.Shade(patch > 0.5f ? Grass : ForestFloor, jitter);
+            float fine = (float)TerrainNoise.Unit(mid.x * 0.23 + 70, mid.z * 0.23 + 70);
+            float dry = (float)TerrainNoise.Unit(mid.x * 0.017 + 300, mid.z * 0.017 + 300);
+            Color32 low = MeshBuilder.Mix(ForestFloor, Grass, Mathf.SmoothStep(0.3f, 0.7f, patch));
+            low = MeshBuilder.Mix(low, Meadow, Mathf.SmoothStep(0.55f, 0.85f, dry) * 0.7f);
+            low = MeshBuilder.Mix(low, Moss, Mathf.SmoothStep(0.62f, 0.9f, fine) * 0.5f);
+            Color32 high = MeshBuilder.Mix(AlpineGrass, RockGrey, Mathf.SmoothStep(0.45f, 0.7f, patch));
+            Color32 ground = MeshBuilder.Mix(low, high, Mathf.SmoothStep(0.56f, 0.76f, alt + (fine - 0.5f) * 0.08f));
+            float snow = Mathf.SmoothStep(0.78f, 0.9f, alt + (patch - 0.5f) * 0.25f);
+            if (snow > 0.5f) return MeshBuilder.Shade(Snow, 0.95f + (float)TerrainNoise.Hash(hx, hz, 2) * 0.05f);
+
+            // Trampled ground beside the dirt, fading out into the grass.
+            if (path < 3.2) ground = MeshBuilder.Mix(Shoulder, ground, Mathf.SmoothStep(1.5f, 3.2f, (float)path + (fine - 0.5f) * 1.2f));
+            Color32 rock = MeshBuilder.Mix(RockGrey, RockWarm, fine);
+            ground = MeshBuilder.Mix(ground, rock, Mathf.SmoothStep(0.13f, 0.24f, steep));
+            return MeshBuilder.Shade(ground, 0.95f + (jitter - 0.92f) * 0.6f);
         }
 
         // ---------- path ----------
@@ -253,57 +284,146 @@ namespace Treadmill.App.World
                 }
                 if (d + Step - chunkStart >= ChunkM || d + Step >= end)
                 {
-                    if (m.VertexCount > 0) m.ToGameObject("Path " + chunk, root, lit);
+                    if (m.VertexCount > 0) m.ToGameObject("Path " + chunk, root, lit, false);
                     chunk++;
                     m = null;
                 }
             }
         }
 
-        // ---------- trees and rocks ----------
+        // ---------- trees, bushes, flowers and rocks ----------
 
-        void Scatter(MeshBuilder m, int i, int j)
+        void Scatter(MeshBuilder m, MeshBuilder small, int i, int j)
         {
             var rng = new System.Random(i * 73856093 ^ j * 19349663);
             TerrainPoint here = corner[i, j];
             float alt = geo.Altitude((float)here.NearestRouteM);
+            float cx = x0 + i * Cell, cz = z0 + j * Cell;
+            // Woods come in stands: pine on some slopes, leafy trees and birch on others (lower down only).
+            float stand = (float)TerrainNoise.Unit(cx * 0.012 + 40, cz * 0.012 + 40);
+            float leafy = Mathf.SmoothStep(0.45f, 0.62f, stand) * Mathf.Clamp01(1.6f - alt * 3.2f);
+            // Glades: open patches with no trees, where the flowers are.
+            float glade = Mathf.SmoothStep(0.6f, 0.74f, (float)TerrainNoise.Unit(cx * 0.02 + 900, cz * 0.02 + 900));
+
             // Forest thins out toward the treeline at about 70 % of the climb,
             // and is thicker near the path where it is seen close up.
-            float treeChance = Mathf.Clamp01(1.05f - alt * 1.5f) * (here.PathDistance < 30 ? 0.2f : 0.11f);
+            float treeChance = Mathf.Clamp01(1.05f - alt * 1.5f) * (here.PathDistance < 30 ? 0.2f : 0.11f) * (1f - glade * 0.85f);
             for (int t = 0; t < 2; t++)
             {
                 if (rng.NextDouble() > treeChance) continue;
-                float x = x0 + (i + (float)rng.NextDouble()) * Cell, z = z0 + (j + (float)rng.NextDouble()) * Cell;
-                TerrainPoint p = terrain.Sample(x, z);
+                TerrainPoint p;
+                Vector3 at = Spot(rng, i, j, out p);
                 if (p.PathDistance < 4.2 || p.WaterDistance < 2.6 || p.Wet) continue;
-                AddTree(m, new Vector3(x, (float)p.Height - 0.3f, z), rng, 1f - alt * 0.45f);
+                at.y -= 0.3f;
+                double kind = rng.NextDouble();
+                if (kind < leafy * 0.7f) AddLeafyTree(m, at, rng);
+                else if (kind < leafy) AddBirch(m, at, rng);
+                else AddPine(m, at, rng, 1f - alt * 0.45f);
+            }
+
+            // Bushes, mostly at the edge of the trees and beside the path.
+            if (alt < 0.78f && rng.NextDouble() < 0.07 + (here.PathDistance < 14 ? 0.07 : 0))
+            {
+                TerrainPoint p;
+                Vector3 at = Spot(rng, i, j, out p);
+                if (p.PathDistance > 2.9 && p.WaterDistance > 1.8 && !p.Wet)
+                {
+                    float size = 0.45f + (float)rng.NextDouble() * 0.6f;
+                    Color32 green = MeshBuilder.Shade(MeshBuilder.Mix(Bush, LeafDark, (float)rng.NextDouble()), 0.9f + (float)rng.NextDouble() * 0.25f);
+                    m.Blob(at + Vector3.up * size * 0.45f, new Vector3(size, size * 0.7f, size), green, rng, 0.22f);
+                    if (rng.NextDouble() < 0.5)
+                    {
+                        Vector3 beside = at + new Vector3((float)rng.NextDouble() - 0.5f, 0, (float)rng.NextDouble() - 0.5f) * size * 2.2f;
+                        m.Blob(beside + Vector3.up * size * 0.3f, new Vector3(size, size * 0.6f, size) * 0.7f, MeshBuilder.Shade(green, 1.1f), rng, 0.22f);
+                    }
+                }
+            }
+
+            // A fallen log or a stump now and then in the forest.
+            if (alt < 0.6f && here.PathDistance < 22 && rng.NextDouble() < 0.02)
+            {
+                TerrainPoint p;
+                Vector3 at = Spot(rng, i, j, out p);
+                if (p.PathDistance > 3.4 && p.WaterDistance > 3 && !p.Wet)
+                {
+                    if (rng.NextDouble() < 0.6)
+                    {
+                        float turn = (float)rng.NextDouble() * Mathf.PI, length = 1.6f + (float)rng.NextDouble() * 2.2f;
+                        Vector3 along = new Vector3(Mathf.Cos(turn), 0, Mathf.Sin(turn)) * length * 0.5f;
+                        Vector3 a = at - along, b = at + along;
+                        a.y = geo.HeightAt(a.x, a.z) + 0.16f;
+                        b.y = geo.HeightAt(b.x, b.z) + 0.16f;
+                        WaterBuilder.BoxBetween(m, a, b, 0.17f, 0.17f, MeshBuilder.Shade(Trunk, 0.9f + (float)rng.NextDouble() * 0.3f));
+                    }
+                    else
+                    {
+                        m.Cone(at + Vector3.down * 0.2f, 0.26f, 0.2f, 0.6f, 6, Trunk, (float)rng.NextDouble());
+                        m.Cone(at + Vector3.up * 0.4f, 0.2f, 0.0f, 0.02f, 6, new Color32(190, 160, 110, 255), 0);
+                    }
+                }
             }
 
             float rockChance = 0.012f + alt * 0.07f;
             if (rng.NextDouble() < rockChance)
             {
-                float x = x0 + (i + (float)rng.NextDouble()) * Cell, z = z0 + (j + (float)rng.NextDouble()) * Cell;
-                TerrainPoint p = terrain.Sample(x, z);
+                TerrainPoint p;
+                Vector3 at = Spot(rng, i, j, out p);
                 if (p.PathDistance > 2.4 && !(p.Wet && p.StreamDistance > 3))
                 {
                     float size = 0.35f + (float)rng.NextDouble() * (0.8f + alt * 1.6f);
-                    m.Rock(new Vector3(x, (float)p.Height + size * 0.15f, z), size, RockGrey, rng);
+                    m.Rock(at + Vector3.up * size * 0.15f, size, MeshBuilder.Mix(RockGrey, RockWarm, (float)rng.NextDouble()), rng);
                 }
             }
             // Boulders in and beside the streams.
             if (here.StreamDistance < 6 && rng.NextDouble() < 0.45)
             {
-                float x = x0 + (i + (float)rng.NextDouble()) * Cell, z = z0 + (j + (float)rng.NextDouble()) * Cell;
-                TerrainPoint p = terrain.Sample(x, z);
+                TerrainPoint p;
+                Vector3 at = Spot(rng, i, j, out p);
                 if (p.StreamDistance < 3.2 && p.StreamDistance > 0.7 && p.PathDistance > 2.2)
                 {
                     float size = 0.3f + (float)rng.NextDouble() * 0.5f;
-                    m.Rock(new Vector3(x, (float)p.Height + size * 0.2f, z), size, MeshBuilder.Shade(RockGrey, 0.9f), rng);
+                    m.Rock(at + Vector3.up * size * 0.2f, size, MeshBuilder.Shade(RockGrey, 0.9f), rng);
+                }
+            }
+
+            // Close to the path, where you can see them: tufts of grass and drifts of flowers.
+            if (here.PathDistance < 20 && alt < 0.86f)
+            {
+                int tufts = here.PathDistance < 9 ? 4 : 2;
+                for (int t = 0; t < tufts; t++)
+                {
+                    TerrainPoint p;
+                    Vector3 at = Spot(rng, i, j, out p);
+                    if (p.PathDistance < 1.75 || p.Wet || p.StreamDistance < 1.6) continue;
+                    Color32 blade = MeshBuilder.Shade(MeshBuilder.Mix(Blade, BladeDry, Mathf.Clamp01(alt * 1.5f - 0.3f + (float)rng.NextDouble() * 0.3f)), 0.85f + (float)rng.NextDouble() * 0.3f);
+                    AddTuft(small, at, rng, blade, p.WaterDistance < 2.5 ? 1.7f : 1f);
+                }
+                // Each drift is one colour, as wild flowers tend to be.
+                float drift = (float)TerrainNoise.Unit(cx * 0.045 + 1200, cz * 0.045 + 1200);
+                if (drift > 0.56f && alt < 0.8f)
+                {
+                    Color32 petal = Petals[(int)(TerrainNoise.Unit(cx * 0.011 + 77, cz * 0.011 + 77) * 5.99)];
+                    int flowers = 2 + rng.Next(5);
+                    for (int f = 0; f < flowers; f++)
+                    {
+                        TerrainPoint p;
+                        Vector3 at = Spot(rng, i, j, out p);
+                        if (p.PathDistance < 1.8 || p.Wet || p.StreamDistance < 1.4) continue;
+                        AddFlower(small, at, rng, petal);
+                    }
                 }
             }
         }
 
-        static void AddTree(MeshBuilder m, Vector3 p, System.Random rng, float scale)
+        /// <summary>A random spot in a grid cell, on the ground.</summary>
+        Vector3 Spot(System.Random rng, int i, int j, out TerrainPoint p)
+        {
+            float x = x0 + (i + (float)rng.NextDouble()) * Cell, z = z0 + (j + (float)rng.NextDouble()) * Cell;
+            p = terrain.Sample(x, z);
+            return new Vector3(x, (float)p.Height, z);
+        }
+
+        static void AddPine(MeshBuilder m, Vector3 p, System.Random rng, float scale)
         {
             float h = (5.5f + (float)rng.NextDouble() * 6f) * scale;
             float w = h * (0.2f + (float)rng.NextDouble() * 0.07f);
@@ -313,6 +433,72 @@ namespace Treadmill.App.World
             m.Cone(p + Vector3.up * h * 0.22f, w, 0, h * 0.45f, 6, green, twist);
             m.Cone(p + Vector3.up * h * 0.45f, w * 0.75f, 0, h * 0.38f, 6, MeshBuilder.Shade(green, 1.08f), twist + 0.5f);
             m.Cone(p + Vector3.up * h * 0.66f, w * 0.5f, 0, h * 0.34f, 6, MeshBuilder.Shade(green, 1.16f), twist + 1f);
+        }
+
+        /// <summary>A broad-leaved tree: a trunk and a crown of two or three rounded masses. A few have turned gold or rust.</summary>
+        static void AddLeafyTree(MeshBuilder m, Vector3 p, System.Random rng)
+        {
+            float h = 4.5f + (float)rng.NextDouble() * 4f;
+            float r = h * (0.26f + (float)rng.NextDouble() * 0.08f);
+            double turn = rng.NextDouble();
+            Color32 leaf = turn < 0.08 ? LeafGold : turn < 0.13 ? LeafRust : MeshBuilder.Mix(Leaf, LeafDark, (float)rng.NextDouble());
+            leaf = MeshBuilder.Shade(leaf, 0.9f + (float)rng.NextDouble() * 0.2f);
+            m.Cone(p, h * 0.045f, h * 0.03f, h * 0.55f, 5, MeshBuilder.Shade(Trunk, 0.9f), (float)rng.NextDouble());
+            Vector3 crown = p + Vector3.up * (h * 0.62f);
+            m.Blob(crown, new Vector3(r, r * 0.85f, r), leaf, rng, 0.2f);
+            int extra = 1 + rng.Next(2);
+            for (int k = 0; k < extra; k++)
+            {
+                float a = (float)rng.NextDouble() * Mathf.PI * 2f;
+                Vector3 off = new Vector3(Mathf.Cos(a), 0.25f + (float)rng.NextDouble() * 0.5f, Mathf.Sin(a)) * r * 0.7f;
+                m.Blob(crown + off, new Vector3(r, r * 0.8f, r) * 0.68f, MeshBuilder.Shade(leaf, 1.07f), rng, 0.2f);
+            }
+        }
+
+        /// <summary>A birch: a slim pale trunk with dark marks and a light, airy crown.</summary>
+        static void AddBirch(MeshBuilder m, Vector3 p, System.Random rng)
+        {
+            float h = 5.5f + (float)rng.NextDouble() * 3.5f;
+            float twist = (float)rng.NextDouble();
+            m.Cone(p, 0.11f, 0.06f, h * 0.8f, 5, Birch, twist);
+            for (int k = 0; k < 3; k++)
+            {
+                float y = h * (0.12f + 0.16f * k + (float)rng.NextDouble() * 0.05f);
+                m.Cone(p + Vector3.up * y, 0.105f, 0.1f, 0.07f, 5, new Color32(60, 56, 52, 255), twist);
+            }
+            Color32 leaf = MeshBuilder.Shade(rng.NextDouble() < 0.15 ? LeafGold : new Color32(128, 178, 74, 255), 0.9f + (float)rng.NextDouble() * 0.2f);
+            float r = h * 0.17f;
+            m.Blob(p + Vector3.up * (h * 0.74f), new Vector3(r, r * 1.5f, r), leaf, rng, 0.25f);
+            m.Blob(p + Vector3.up * (h * 0.56f) + new Vector3(r * 0.5f, 0, r * 0.3f), new Vector3(r, r, r) * 0.75f, MeshBuilder.Shade(leaf, 0.92f), rng, 0.25f);
+        }
+
+        static void AddTuft(MeshBuilder m, Vector3 p, System.Random rng, Color32 color, float tall)
+        {
+            int blades = 3 + rng.Next(3);
+            for (int k = 0; k < blades; k++)
+            {
+                float a = (float)rng.NextDouble() * Mathf.PI * 2f;
+                Vector3 side = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+                Vector3 foot = p + new Vector3((float)rng.NextDouble() - 0.5f, 0, (float)rng.NextDouble() - 0.5f) * 0.3f;
+                float h = (0.22f + (float)rng.NextDouble() * 0.26f) * tall;
+                Vector3 tip = foot + Vector3.up * h + side * (h * 0.35f);
+                Vector3 across = new Vector3(-side.z, 0, side.x) * 0.045f;
+                m.Tri(foot - across, foot + across, tip, MeshBuilder.Shade(color, 0.9f + k * 0.05f), Vector3.up);
+            }
+        }
+
+        static void AddFlower(MeshBuilder m, Vector3 p, System.Random rng, Color32 petal)
+        {
+            float h = 0.18f + (float)rng.NextDouble() * 0.22f;
+            Vector3 head = p + Vector3.up * h;
+            Vector3 across = new Vector3(0.012f, 0, 0);
+            m.Tri(p - across, p + across, head, new Color32(86, 140, 60, 255), Vector3.up);
+            // A little four-sided bloom, tilted so it catches the eye from the path.
+            float s = 0.055f + (float)rng.NextDouble() * 0.035f;
+            float a = (float)rng.NextDouble() * Mathf.PI;
+            Vector3 u = new Vector3(Mathf.Cos(a), 0.3f, Mathf.Sin(a)) * s, v = new Vector3(-Mathf.Sin(a), 0.3f, Mathf.Cos(a)) * s;
+            m.Quad(head - u, head - v, head + u, head + v, petal, Vector3.up);
+            m.Tri(head - u * 0.35f, head + v * 0.35f, head + u * 0.35f + Vector3.up * 0.02f, new Color32(250, 214, 80, 255), Vector3.up);
         }
     }
 }

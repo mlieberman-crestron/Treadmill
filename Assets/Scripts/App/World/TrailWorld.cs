@@ -23,6 +23,7 @@ namespace Treadmill.App.World
         readonly Material sky;
         readonly Material mountains;
         Transform backdrop;
+        Transform clouds;
         readonly TrailSigns signs;
         readonly PaceGlow glow;
 
@@ -40,7 +41,6 @@ namespace Treadmill.App.World
             Shader litShader = Resources.Load<Shader>("Shaders/TrailVertexLit");
             Shader skyShader = Resources.Load<Shader>("Shaders/SkyVertexUnlit");
             lit = new Material(litShader);
-            lit.SetColor("_Ambient", new Color(0.42f, 0.47f, 0.56f));
             sky = new Material(skyShader);
             mountains = new Material(skyShader);
             mountains.renderQueue = (int)RenderQueue.Background + 10;
@@ -58,6 +58,8 @@ namespace Treadmill.App.World
         public void Tick(float distanceM, bool hiking, bool imperial)
         {
             signs.Show(imperial);
+            // One turn of the sky every hour and a half: enough to see the clouds are moving.
+            if (clouds != null) clouds.localRotation = Quaternion.Euler(0, Time.time * 0.066f, 0);
             glow.Update(distanceM, hiking);
         }
 
@@ -72,10 +74,21 @@ namespace Treadmill.App.World
             var sun = new GameObject("Sun").AddComponent<Light>();
             sun.transform.SetParent(root, false);
             sun.type = LightType.Directional;
-            sun.color = new Color(1f, 0.95f, 0.84f);
-            sun.intensity = 0.85f;
-            sun.shadows = LightShadows.None;
-            sun.transform.rotation = Quaternion.Euler(42f, -35f, 0f);
+            // A warm mid-morning sun from behind the walker's right shoulder, so trees
+            // throw their shadows forward and across the path.
+            sun.color = new Color(1f, 0.93f, 0.78f);
+            sun.intensity = 0.95f;
+            sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = 0.62f;
+            sun.shadowBias = 0.08f;
+            sun.shadowNormalBias = 0.5f;
+            sun.transform.rotation = Quaternion.Euler(40f, -28f, 0f);
+
+            QualitySettings.shadows = ShadowQuality.All;
+            QualitySettings.shadowDistance = 70f;
+            QualitySettings.shadowResolution = ShadowResolution.High;
+            QualitySettings.shadowCascades = 2;
+            QualitySettings.shadowProjection = ShadowProjection.StableFit;
 
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
@@ -148,10 +161,58 @@ namespace Treadmill.App.World
                     dome.TriColors(p00, p11, p01, c0, c1, c0);
                 }
             }
-            dome.ToGameObject("Sky", backdrop, sky);
+            dome.ToGameObject("Sky", backdrop, sky, false);
 
+            BuildClouds();
             BuildRidge("Far range", 2500f, 240f, 620f, 11.3f, new Color(0.62f, 0.72f, 0.84f), 0.5f, (int)RenderQueue.Background + 10);
             BuildRidge("Near range", 1700f, 120f, 380f, 47.9f, new Color(0.45f, 0.56f, 0.66f), 0.72f, (int)RenderQueue.Background + 20);
+        }
+
+        /// <summary>Fair-weather clouds: clusters of flat-bottomed puffs far off, turning slowly around the sky.</summary>
+        void BuildClouds()
+        {
+            var m = new MeshBuilder();
+            var rng = new System.Random(52);
+            Color32 white = new Color32(255, 255, 255, 255);
+            for (int i = 0; i < 26; i++)
+            {
+                float around = (float)rng.NextDouble() * Mathf.PI * 2f;
+                float far = 1300f + (float)rng.NextDouble() * 1100f;
+                float high = 330f + (float)rng.NextDouble() * 520f;
+                Vector3 at = new Vector3(Mathf.Cos(around) * far, high, Mathf.Sin(around) * far);
+                Vector3 along = new Vector3(-Mathf.Sin(around), 0, Mathf.Cos(around));
+                float size = 70f + (float)rng.NextDouble() * 90f;
+                int puffs = 3 + rng.Next(4);
+                for (int k = 0; k < puffs; k++)
+                {
+                    float t = k - (puffs - 1) * 0.5f;
+                    float r = size * (1f - Mathf.Abs(t) / puffs) * (0.75f + (float)rng.NextDouble() * 0.4f);
+                    Vector3 c = at + along * (t * size * 0.75f) + Vector3.up * (r * 0.28f);
+                    CloudPuff(m, c, new Vector3(r, r * 0.5f, r * 0.8f), white, rng);
+                }
+            }
+            var mat = new Material(mountains) { renderQueue = (int)RenderQueue.Background + 5 };
+            clouds = m.ToGameObject("Clouds", backdrop, mat, false).transform;
+        }
+
+        // The sky shader is unlit, so the shading is painted in: bright tops, blue-grey flat bases.
+        static void CloudPuff(MeshBuilder m, Vector3 center, Vector3 radii, Color32 white, System.Random rng)
+        {
+            Color top = Color.white, bottom = Color.Lerp(new Color(0.72f, 0.79f, 0.88f), HorizonColor, 0.35f);
+            const int Seg = 8, Rings = 3;
+            for (int ring = 0; ring < Rings; ring++)
+            {
+                float e0 = Mathf.PI * 0.5f * ring / Rings, e1 = Mathf.PI * 0.5f * (ring + 1) / Rings;
+                Color32 c0 = Color.Lerp(bottom, top, Mathf.Sin(e0) * 0.8f + 0.2f), c1 = Color.Lerp(bottom, top, Mathf.Sin(e1) * 0.8f + 0.2f);
+                for (int s = 0; s < Seg; s++)
+                {
+                    float a0 = Mathf.PI * 2f * s / Seg, a1 = Mathf.PI * 2f * (s + 1) / Seg;
+                    Vector3 p00 = center + Vector3.Scale(Dir(a0, e0), radii), p01 = center + Vector3.Scale(Dir(a1, e0), radii);
+                    Vector3 p10 = center + Vector3.Scale(Dir(a0, e1), radii), p11 = center + Vector3.Scale(Dir(a1, e1), radii);
+                    m.TriColors(p00, p10, p11, c0, c1, c1);
+                    m.TriColors(p00, p11, p01, c0, c1, c0);
+                }
+            }
         }
 
         void BuildRidge(string name, float radius, float minHeight, float maxHeight, float seed, Color rock, float snowLine, int queue)
@@ -185,7 +246,7 @@ namespace Treadmill.App.World
                 m.TriColors(d0 + Vector3.up * mid0, d1 + Vector3.up * h1, d0 + Vector3.up * h0, rockColor, t1, t0);
             }
             var mat = new Material(mountains) { renderQueue = queue };
-            m.ToGameObject(name, backdrop, mat);
+            m.ToGameObject(name, backdrop, mat, false);
         }
 
         static Vector3 Dir(float azimuth, float elevation)

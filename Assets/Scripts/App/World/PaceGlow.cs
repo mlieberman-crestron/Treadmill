@@ -42,7 +42,7 @@ namespace Treadmill.App.World
                 Color color = Color.HSVToRGB(hue, Mathf.Min(1f, sat * 1.5f + 0.15f), 1f);
                 var material = new Material(shader);
                 material.SetFloat("_Intensity", 0f);
-                GameObject go = Build(geo, change, color).ToGameObject("Pace glow " + Mathf.RoundToInt(change), root, material);
+                GameObject go = Build(geo, change, color).ToGameObject("Pace glow " + Mathf.RoundToInt(change), root, material, false);
                 go.SetActive(false);
                 stretches.Add(new Stretch { ChangeM = change, Go = go, Material = material });
             }
