@@ -50,6 +50,24 @@ namespace Treadmill.App
         /// <summary>True if any of this hike's heart rate came from the strap.</summary>
         public bool HikeUsedStrap { get; private set; }
 
+        /// <summary>Body weight for the energy estimate.</summary>
+        public double WeightKg = WorkoutSession.DefaultWeightKg;
+
+        public void SetWeightKg(double kg)
+        {
+            WeightKg = System.Math.Max(35, System.Math.Min(180, kg));
+            PlayerPrefs.SetFloat("weightKg", (float)WeightKg);
+            Session.WeightKg = WeightKg;
+        }
+
+        /// <summary>Heart rate at or above this share of the maximum counts as high.</summary>
+        public const double HighHeartShare = 0.9;
+        const float HighHeartAfterSeconds = 10f;
+        float highHeartFor;
+
+        /// <summary>True once the heart rate has stayed at 90 % of maximum or more for ten seconds.</summary>
+        public bool HeartRateHigh { get { return highHeartFor >= HighHeartAfterSeconds; } }
+
         public void SetMaxHeartRate(int bpm)
         {
             MaxHeartRate = Mathf.Clamp(bpm, 120, 220);
@@ -79,6 +97,7 @@ namespace Treadmill.App
             QualitySettings.antiAliasing = 4;
 
             MaxHeartRate = Mathf.Clamp(PlayerPrefs.GetInt("maxHeartRate", MaxHeartRate), 120, 220);
+            WeightKg = PlayerPrefs.GetFloat("weightKg", (float)WeightKg);
             Heart = new HeartRateSource();
             if (IosBleTransport.IsSupported)
             {
@@ -89,7 +108,7 @@ namespace Treadmill.App
 
             Route = RouteLibrary.EagleRidge();
             Incline = new InclineController();
-            Session = new WorkoutSession(Route);
+            Session = new WorkoutSession(Route) { WeightKg = WeightKg };
             world = new TrailWorld(Route);
             rig = new CameraRig(world.Geometry);
             rig.Update(0, 0, 0);
@@ -129,7 +148,7 @@ namespace Treadmill.App
 
         public void StartHike()
         {
-            Session = new WorkoutSession(Route);
+            Session = new WorkoutSession(Route) { WeightKg = WeightKg };
             Incline.Resume();
             HikeUsedStrap = false;
             Screen = AppScreen.Hiking;
@@ -142,7 +161,7 @@ namespace Treadmill.App
 
         public void BackToMenu()
         {
-            Session = new WorkoutSession(Route);
+            Session = new WorkoutSession(Route) { WeightKg = WeightKg };
             Screen = AppScreen.Menu;
         }
 
@@ -183,13 +202,16 @@ namespace Treadmill.App
             Heart.Tick(dt);
             int treadmillHeart = Treadmill != null && Treadmill.IsReady && Treadmill.SecondsSinceData < 5 ? Treadmill.HeartRateBpm : 0;
             HeartRateBpm = Heart.Best(treadmillHeart);
+            if (HeartRateBpm > 0 && HeartRateBpm >= MaxHeartRate * HighHeartShare) highHeartFor += dt;
+            else highHeartFor = 0;
 
             double routeGrade = 0;
             if (Screen == AppScreen.Hiking)
             {
                 int energy = Treadmill != null && Treadmill.HasEnergy ? Treadmill.TotalEnergyKcal : -1;
                 if (Heart.StrapLive && HeartRateBpm > 0) HikeUsedStrap = true;
-                Session.Update(dt * FastForward, DisplaySpeedKmh, incline, energy, HeartRateBpm, MaxHeartRate);
+                double treadmillDistance = Treadmill != null && Treadmill.HasTotalDistance ? Treadmill.TotalDistanceM : -1;
+                Session.Update(dt * FastForward, DisplaySpeedKmh, incline, energy, HeartRateBpm, MaxHeartRate, treadmillDistance);
                 double lead = DisplaySpeedKmh / 3.6 * InclineLeadSeconds * FastForward;
                 routeGrade = Route.GradePercentAt(Session.DistanceM + lead);
                 Cue = PaceCoach.CueFor(Route, Session.DistanceM, speed, PaceLevel);

@@ -47,6 +47,7 @@ namespace Treadmill.Core.Ftms
         public int ElapsedTimeS { get; private set; }
         public int HeartRateBpm { get; private set; }
         public bool HasEnergy { get; private set; }
+        public bool HasTotalDistance { get; private set; }
         public bool HasHeartRate { get { return HeartRateBpm > 0; } }
 
         public FtmsRange SpeedRange { get; private set; }
@@ -181,7 +182,11 @@ namespace Treadmill.Core.Ftms
             lastDataAt = clock;
             if (p.SpeedKmh.HasValue) SpeedKmh = p.SpeedKmh.Value;
             if (p.InclinePercent.HasValue) InclinePercent = p.InclinePercent.Value;
-            if (p.TotalDistanceM.HasValue) TotalDistanceM = p.TotalDistanceM.Value;
+            if (p.TotalDistanceM.HasValue)
+            {
+                TotalDistanceM = p.TotalDistanceM.Value;
+                HasTotalDistance = true;
+            }
             if (p.PositiveElevationGainM.HasValue) ElevationGainM = p.PositiveElevationGainM.Value;
             if (p.TotalEnergyKcal.HasValue)
             {
