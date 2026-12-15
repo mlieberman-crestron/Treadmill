@@ -15,6 +15,7 @@ namespace Treadmill.App.World
         readonly List<Vector3> normals = new List<Vector3>();
         readonly List<Color32> colors = new List<Color32>();
         readonly List<int> triangles = new List<int>();
+        readonly List<Vector2> uvs = new List<Vector2>();
 
         public int VertexCount { get { return vertices.Count; } }
 
@@ -70,6 +71,39 @@ namespace Treadmill.App.World
             Tri(a, c, d, color, outward);
         }
 
+        /// <summary>A box given its centre and three half-extent vectors (which need not be axis-aligned).</summary>
+        public void Box(Vector3 c, Vector3 hx, Vector3 hy, Vector3 hz, Color32 color)
+        {
+            Quad(c + hx - hy - hz, c + hx + hy - hz, c + hx + hy + hz, c + hx - hy + hz, color, hx);
+            Quad(c - hx - hy - hz, c - hx + hy - hz, c - hx + hy + hz, c - hx - hy + hz, color, -hx);
+            Quad(c - hx + hy - hz, c + hx + hy - hz, c + hx + hy + hz, c - hx + hy + hz, MeshBuilder.Shade(color, 1.08f), hy);
+            Quad(c - hx - hy - hz, c + hx - hy - hz, c + hx - hy + hz, c - hx - hy + hz, MeshBuilder.Shade(color, 0.8f), -hy);
+            Quad(c - hx - hy + hz, c + hx - hy + hz, c + hx + hy + hz, c - hx + hy + hz, MeshBuilder.Shade(color, 0.94f), hz);
+            Quad(c - hx - hy - hz, c + hx - hy - hz, c + hx + hy - hz, c - hx + hy - hz, MeshBuilder.Shade(color, 0.9f), -hz);
+        }
+
+        /// <summary>An axis-aligned box from its centre and full size.</summary>
+        public void Box(Vector3 center, Vector3 size, Color32 color)
+        {
+            Box(center, Vector3.right * size.x * 0.5f, Vector3.up * size.y * 0.5f, Vector3.forward * size.z * 0.5f, color);
+        }
+
+        /// <summary>Triangle with texture coordinates, for the water and glow shaders. Normal is up.</summary>
+        public void TriUv(Vector3 a, Vector3 b, Vector3 c, Vector2 ua, Vector2 ub, Vector2 uc, Color32 ca, Color32 cb, Color32 cc)
+        {
+            while (uvs.Count < vertices.Count) uvs.Add(Vector2.zero);
+            TriColors(a, b, c, ca, cb, cc);
+            uvs.Add(ua);
+            uvs.Add(ub);
+            uvs.Add(uc);
+        }
+
+        public void QuadUv(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector2 ua, Vector2 ub, Vector2 uc, Vector2 ud, Color32 ca, Color32 cb, Color32 cc, Color32 cd)
+        {
+            TriUv(a, b, c, ua, ub, uc, ca, cb, cc);
+            TriUv(a, c, d, ua, uc, ud, ca, cc, cd);
+        }
+
         /// <summary>Upright cone or tapered trunk: a ring at the base and a ring (or point) at the top.</summary>
         public void Cone(Vector3 baseCenter, float baseRadius, float topRadius, float height, int sides, Color32 color, float twist)
         {
@@ -119,6 +153,49 @@ namespace Treadmill.App.World
             }
         }
 
+        static readonly Vector3[] BlobCorners = BuildBlobCorners();
+        static readonly int[] BlobFaces =
+        {
+            0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+            3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1,
+        };
+
+        static Vector3[] BuildBlobCorners()
+        {
+            float t = (1f + Mathf.Sqrt(5f)) / 2f;
+            var v = new[]
+            {
+                new Vector3(-1, t, 0), new Vector3(1, t, 0), new Vector3(-1, -t, 0), new Vector3(1, -t, 0),
+                new Vector3(0, -1, t), new Vector3(0, 1, t), new Vector3(0, -1, -t), new Vector3(0, 1, -t),
+                new Vector3(t, 0, -1), new Vector3(t, 0, 1), new Vector3(-t, 0, -1), new Vector3(-t, 0, 1),
+            };
+            for (int i = 0; i < v.Length; i++) v[i].Normalize();
+            return v;
+        }
+
+        /// <summary>A rounded lump with 20 flat faces: tree crowns, bushes, clouds. Faces are lighter on top.</summary>
+        public void Blob(Vector3 center, Vector3 radii, Color32 color, System.Random rng, float lumpiness)
+        {
+            var p = new Vector3[12];
+            for (int i = 0; i < 12; i++)
+            {
+                float k = 1f + ((float)rng.NextDouble() - 0.5f) * 2f * lumpiness;
+                p[i] = center + Vector3.Scale(BlobCorners[i], radii) * k;
+            }
+            for (int f = 0; f < BlobFaces.Length; f += 3)
+            {
+                Vector3 a = p[BlobFaces[f]], b = p[BlobFaces[f + 1]], c = p[BlobFaces[f + 2]];
+                Vector3 outward = (a + b + c) / 3f - center;
+                float top = Mathf.Clamp01(outward.normalized.y * 0.5f + 0.5f);
+                Tri(a, b, c, Shade(color, 0.82f + top * 0.3f + (float)rng.NextDouble() * 0.08f), outward);
+            }
+        }
+
+        public static Color32 Mix(Color32 a, Color32 b, float t)
+        {
+            return Color32.Lerp(a, b, Mathf.Clamp01(t));
+        }
+
         public static Color32 Shade(Color32 c, float k)
         {
             return new Color32(
@@ -135,6 +212,11 @@ namespace Treadmill.App.World
             mesh.SetVertices(vertices);
             mesh.SetNormals(normals);
             mesh.SetColors(colors);
+            if (uvs.Count > 0)
+            {
+                while (uvs.Count < vertices.Count) uvs.Add(Vector2.zero);
+                mesh.SetUVs(0, uvs);
+            }
             mesh.SetTriangles(triangles, 0);
             mesh.RecalculateBounds();
             return mesh;
@@ -142,13 +224,19 @@ namespace Treadmill.App.World
 
         public GameObject ToGameObject(string name, Transform parent, Material material)
         {
+            return ToGameObject(name, parent, material, true);
+        }
+
+        /// <param name="castsShadow">False for the land itself and for small or see-through things, which only receive shadows.</param>
+        public GameObject ToGameObject(string name, Transform parent, Material material, bool castsShadow)
+        {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
             go.AddComponent<MeshFilter>().sharedMesh = ToMesh(name);
             var r = go.AddComponent<MeshRenderer>();
             r.sharedMaterial = material;
-            r.shadowCastingMode = ShadowCastingMode.Off;
-            r.receiveShadows = false;
+            r.shadowCastingMode = castsShadow ? ShadowCastingMode.On : ShadowCastingMode.Off;
+            r.receiveShadows = true;
             return go;
         }
     }

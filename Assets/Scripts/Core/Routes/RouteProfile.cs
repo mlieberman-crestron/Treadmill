@@ -53,6 +53,12 @@ namespace Treadmill.Core.Routes
         public double TotalAscentM { get; private set; }
         public IList<RouteSegment> Segments { get; private set; }
 
+        /// <summary>Route distances where a stream comes down the mountain and passes under the path. May be null.</summary>
+        public double[] StreamsAtM;
+
+        /// <summary>A lake beside the path, or null.</summary>
+        public LakeSpec Lake;
+
         public RouteProfile(string name, double startElevationM, IList<RouteSegment> segments)
         {
             Name = name;
@@ -134,7 +140,7 @@ namespace Treadmill.Core.Routes
         /// </summary>
         public static RouteProfile EagleRidge()
         {
-            return new RouteProfile("Eagle Ridge Summit", 1450, new List<RouteSegment>
+            var route = new RouteProfile("Eagle Ridge Summit", 1450, new List<RouteSegment>
             {
                 new RouteSegment("Warm-up", 150, 0.0, PaceBand.Stroll),
                 new RouteSegment("Easy start", 150, 0.0, PaceBand.Steady),
@@ -149,6 +155,10 @@ namespace Treadmill.Core.Routes
                 new RouteSegment("Summit scramble", 200, 14.0, PaceBand.Stroll),
                 new RouteSegment("Summit", 100, 2.0, PaceBand.Steady),
             });
+            // One stream at the creek flat, one tumbling down through the rock staircase.
+            route.StreamsAtM = new[] { 1130.0, 2130.0 };
+            route.Lake = new LakeSpec { AtM = 2475 };
+            return route;
         }
     }
 }

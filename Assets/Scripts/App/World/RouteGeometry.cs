@@ -4,60 +4,42 @@ using UnityEngine;
 namespace Treadmill.App.World
 {
     /// <summary>
-    /// Lays the route's distance/elevation profile out in 3D: a gently winding
-    /// centre line, plus the height of the ground at any point beside it.
+    /// The route in 3D: where the path is for each metre walked, and the height
+    /// of the land anywhere around it. The map layout and the land itself come
+    /// from the engine-free <see cref="TrailLayout"/> and <see cref="TrailTerrain"/>.
     /// </summary>
     public sealed class RouteGeometry
     {
-        public const float LeadInM = 80f;
-        public const float RunOutM = 140f;
         public const float PathHalfWidth = 1.3f;
-        const float Step = 2f;
 
         readonly RouteProfile route;
-        readonly Vector3[] points;
-        readonly float[] headings;
+        readonly TrailLayout layout;
+        readonly TrailTerrain terrain;
 
         public RouteGeometry(RouteProfile route)
         {
             this.route = route;
-            int n = Mathf.CeilToInt((LeadInM + (float)route.LengthM + RunOutM) / Step) + 2;
-            points = new Vector3[n];
-            headings = new float[n];
-            Vector2 xz = Vector2.zero;
-            for (int i = 0; i < n; i++)
-            {
-                float d = -LeadInM + i * Step;
-                float h = HeadingAt(d);
-                headings[i] = h;
-                points[i] = new Vector3(xz.x, (float)route.ElevationGainAt(d), xz.y);
-                xz += new Vector2(Mathf.Sin(h), Mathf.Cos(h)) * Step;
-            }
+            layout = new TrailLayout(route);
+            terrain = new TrailTerrain(layout);
         }
 
         public RouteProfile Route { get { return route; } }
-        public float MinDistance { get { return -LeadInM; } }
-        public float MaxDistance { get { return (float)route.LengthM + RunOutM; } }
-
-        static float HeadingAt(float d)
-        {
-            // Gentle S-bends: the tightest radius stays near 90 m, wider than the terrain strip.
-            return 0.85f * Mathf.Sin(d / 190f) + 0.45f * Mathf.Sin(d / 83f + 1.3f);
-        }
+        public TrailLayout Layout { get { return layout; } }
+        public TrailTerrain Terrain { get { return terrain; } }
+        public float MinDistance { get { return (float)layout.MinDistance; } }
+        public float MaxDistance { get { return (float)layout.MaxDistance; } }
 
         /// <summary>Centre of the path at a distance along the route (metres from the trailhead).</summary>
         public Vector3 PointAt(float d)
         {
-            float f = Mathf.Clamp((d + LeadInM) / Step, 0, points.Length - 1.001f);
-            int i = (int)f;
-            return Vector3.Lerp(points[i], points[i + 1], f - i);
+            double x, z;
+            layout.PointAt(d, out x, out z);
+            return new Vector3((float)x, (float)terrain.PathHeight(d), (float)z);
         }
 
         public Vector3 ForwardAt(float d)
         {
-            float f = Mathf.Clamp((d + LeadInM) / Step, 0, points.Length - 1.001f);
-            int i = (int)f;
-            float h = Mathf.Lerp(headings[i], headings[i + 1], f - i);
+            float h = (float)layout.HeadingAt(d);
             return new Vector3(Mathf.Sin(h), 0, Mathf.Cos(h));
         }
 
@@ -70,21 +52,58 @@ namespace Treadmill.App.World
         /// <summary>Ground position at a distance along the route and an offset to the right of the path.</summary>
         public Vector3 GroundAt(float d, float offset)
         {
-            Vector3 p = PointAt(d) + RightAt(d) * offset;
-            float a = Mathf.Abs(offset);
-            if (a <= PathHalfWidth) return p;
-
-            float t = a - PathHalfWidth;
-            // The trail is cut into a hillside: one side rises, the other falls away,
-            // and which side is which drifts along the route.
-            float tilt = 0.16f + 0.2f * Mathf.Sin(d / 230f);
-            float side = -Mathf.Sign(offset) * t * tilt;
-            float bowl = t * t * 0.0035f;
-            float amp = Mathf.Min(t * 0.3f, 9f);
-            float noise = (Mathf.PerlinNoise(p.x * 0.028f + 500f, p.z * 0.028f + 500f) - 0.5f) * 2f * amp
-                + (Mathf.PerlinNoise(p.x * 0.11f + 90f, p.z * 0.11f + 90f) - 0.5f) * Mathf.Min(t * 0.25f, 1.6f);
-            p.y += side + bowl + noise;
+            Vector3 p = PointAt(d);
+            if (Mathf.Abs(offset) <= PathHalfWidth) return p + RightAt(d) * offset;
+            p += RightAt(d) * offset;
+            p.y = (float)terrain.HeightAt(p.x, p.z);
             return p;
+        }
+
+        /// <summary>The land's height at a map position.</summary>
+        public float HeightAt(float x, float z)
+        {
+            return (float)terrain.HeightAt(x, z);
+        }
+
+        /// <summary>0 at the trailhead, 1 at the summit: drives treeline and snow.</summary>
+        public float Altitude(float d)
+        {
+            return Mathf.Clamp01(d / (float)route.LengthM);
+        }
+
+        /// <summary>True where a footbridge carries the path at this distance.</summary>
+        public bool OnBridge(float d)
+        {
+            return BridgeAt(d) != null;
+        }
+
+        public StreamCrossing BridgeAt(float d)
+        {
+            var streams = terrain.Streams;
+            for (int s = 0; s < streams.Count; s++)
+            {
+                var crossings = streams[s].Crossings;
+                for (int c = 0; c < crossings.Count; c++)
+                {
+                    if (Mathf.Abs(d - (float)crossings[c].RouteM) <= (float)crossings[c].LengthM * 0.5f) return crossings[c];
+                }
+            }
+            return null;
+        }
+
+        /// <summary>Route distance to the nearest hairpin, footbridge or other spot where nothing should be planted.</summary>
+        public float DistanceToFeature(float d)
+        {
+            float best = 1e9f;
+            foreach (var zone in layout.Zones)
+            {
+                foreach (double turn in zone.Turns) best = Mathf.Min(best, Mathf.Abs(d - (float)turn));
+            }
+            foreach (var stream in terrain.Streams)
+            {
+                foreach (var c in stream.Crossings) best = Mathf.Min(best, Mathf.Abs(d - (float)c.RouteM) - (float)c.LengthM * 0.5f);
+            }
+            return best;
         }
     }
 }

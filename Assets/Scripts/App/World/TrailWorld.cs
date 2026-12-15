@@ -5,25 +5,14 @@ using UnityEngine.Rendering;
 namespace Treadmill.App.World
 {
     /// <summary>
-    /// Builds the whole hike from code: terrain strip, path, trees, rocks,
+    /// Builds the whole hike from code: the land with its switchbacks, the path,
+    /// trees, rocks, streams, footbridges, the lake, trail posts, the pace glow,
     /// segment markers, summit flag, far mountains, sky and sun. There are no
     /// art assets yet, so the look is deliberately low-poly.
     /// </summary>
     public sealed class TrailWorld
     {
-        static readonly float[] Offsets = { -72, -52, -36, -24, -15, -9, -4.5f, -1.3f, 0, 1.3f, 4.5f, 9, 15, 24, 36, 52, 72 };
-        const float RowStep = 4f;
-        const int RowsPerChunk = 30;
-
-        static readonly Color32 Dirt = new Color32(150, 116, 78, 255);
-        static readonly Color32 Grass = new Color32(96, 142, 66, 255);
-        static readonly Color32 ForestFloor = new Color32(74, 112, 58, 255);
-        static readonly Color32 AlpineGrass = new Color32(150, 152, 96, 255);
-        static readonly Color32 RockGrey = new Color32(128, 126, 122, 255);
-        static readonly Color32 Snow = new Color32(238, 242, 248, 255);
-        static readonly Color32 Trunk = new Color32(92, 66, 44, 255);
-        static readonly Color32 Pine = new Color32(38, 92, 58, 255);
-        static readonly Color32 PineLight = new Color32(58, 118, 66, 255);
+        static readonly Color32 RockGrey = TerrainMesher.RockGrey;
 
         public static readonly Color HorizonColor = new Color(0.78f, 0.86f, 0.93f);
         static readonly Color ZenithColor = new Color(0.24f, 0.5f, 0.86f);
@@ -34,8 +23,15 @@ namespace Treadmill.App.World
         readonly Material sky;
         readonly Material mountains;
         Transform backdrop;
+        Transform clouds;
+        readonly TrailSigns signs;
+        readonly PaceGlow glow;
 
         public RouteGeometry Geometry { get { return geo; } }
+        public Transform Root { get { return root; } }
+
+        /// <summary>The lit, vertex-coloured material everything solid on the trail uses.</summary>
+        public Material Lit { get { return lit; } }
 
         public TrailWorld(RouteProfile route)
         {
@@ -45,15 +41,26 @@ namespace Treadmill.App.World
             Shader litShader = Resources.Load<Shader>("Shaders/TrailVertexLit");
             Shader skyShader = Resources.Load<Shader>("Shaders/SkyVertexUnlit");
             lit = new Material(litShader);
-            lit.SetColor("_Ambient", new Color(0.42f, 0.47f, 0.56f));
             sky = new Material(skyShader);
             mountains = new Material(skyShader);
             mountains.renderQueue = (int)RenderQueue.Background + 10;
 
             BuildLighting();
-            BuildTerrainAndScenery();
+            new TerrainMesher(geo, root, lit).Build();
+            new WaterBuilder(geo, root, lit, new Material(Resources.Load<Shader>("Shaders/TrailWater"))).Build();
             BuildMarkers();
             BuildBackdrop();
+            signs = new TrailSigns(geo, root, lit);
+            glow = new PaceGlow(geo, root, Resources.Load<Shader>("Shaders/TrailGlow"));
+        }
+
+        /// <summary>Per-frame upkeep: posts follow the units setting, and the pace glow follows the walker.</summary>
+        public void Tick(float distanceM, bool hiking, bool imperial)
+        {
+            signs.Show(imperial);
+            // One turn of the sky every hour and a half: enough to see the clouds are moving.
+            if (clouds != null) clouds.localRotation = Quaternion.Euler(0, Time.time * 0.066f, 0);
+            glow.Update(distanceM, hiking);
         }
 
         /// <summary>Keeps the sky and far mountains centred on the camera.</summary>
@@ -67,10 +74,21 @@ namespace Treadmill.App.World
             var sun = new GameObject("Sun").AddComponent<Light>();
             sun.transform.SetParent(root, false);
             sun.type = LightType.Directional;
-            sun.color = new Color(1f, 0.95f, 0.84f);
-            sun.intensity = 0.85f;
-            sun.shadows = LightShadows.None;
-            sun.transform.rotation = Quaternion.Euler(42f, -35f, 0f);
+            // A warm mid-morning sun from behind the walker's right shoulder, so trees
+            // throw their shadows forward and across the path.
+            sun.color = new Color(1f, 0.93f, 0.78f);
+            sun.intensity = 0.95f;
+            sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = 0.62f;
+            sun.shadowBias = 0.08f;
+            sun.shadowNormalBias = 0.5f;
+            sun.transform.rotation = Quaternion.Euler(40f, -28f, 0f);
+
+            QualitySettings.shadows = ShadowQuality.All;
+            QualitySettings.shadowDistance = 70f;
+            QualitySettings.shadowResolution = ShadowResolution.High;
+            QualitySettings.shadowCascades = 2;
+            QualitySettings.shadowProjection = ShadowProjection.StableFit;
 
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
@@ -79,99 +97,6 @@ namespace Treadmill.App.World
             RenderSettings.fogEndDistance = 950f;
             RenderSettings.ambientMode = AmbientMode.Flat;
             RenderSettings.ambientLight = new Color(0.42f, 0.47f, 0.56f);
-        }
-
-        // 0 at the trailhead, 1 at the summit: drives treeline and snow.
-        float Altitude(float d)
-        {
-            return Mathf.Clamp01(d / (float)geo.Route.LengthM);
-        }
-
-        void BuildTerrainAndScenery()
-        {
-            int rows = Mathf.CeilToInt((geo.MaxDistance - geo.MinDistance) / RowStep);
-            var rng = new System.Random(385);
-            int chunk = 0;
-            for (int r0 = 0; r0 < rows; r0 += RowsPerChunk, chunk++)
-            {
-                var ground = new MeshBuilder();
-                var scenery = new MeshBuilder();
-                int r1 = Mathf.Min(rows, r0 + RowsPerChunk);
-                for (int r = r0; r < r1; r++)
-                {
-                    float d0 = geo.MinDistance + r * RowStep;
-                    float d1 = d0 + RowStep;
-                    for (int c = 0; c < Offsets.Length - 1; c++)
-                    {
-                        Vector3 a = geo.GroundAt(d0, Offsets[c]);
-                        Vector3 b = geo.GroundAt(d1, Offsets[c]);
-                        Vector3 e = geo.GroundAt(d1, Offsets[c + 1]);
-                        Vector3 f = geo.GroundAt(d0, Offsets[c + 1]);
-                        bool onPath = Mathf.Abs(Offsets[c]) <= RouteGeometry.PathHalfWidth
-                            && Mathf.Abs(Offsets[c + 1]) <= RouteGeometry.PathHalfWidth
-                            && d0 <= (float)geo.Route.LengthM + 6f;
-                        ground.Tri(a, b, e, GroundColor(a, b, e, d0, onPath, rng), Vector3.up);
-                        ground.Tri(a, e, f, GroundColor(a, e, f, d0, onPath, rng), Vector3.up);
-                    }
-                    Scatter(scenery, d0, rng);
-                }
-                ground.ToGameObject("Ground " + chunk, root, lit);
-                if (scenery.VertexCount > 0) scenery.ToGameObject("Scenery " + chunk, root, lit);
-            }
-        }
-
-        Color32 GroundColor(Vector3 a, Vector3 b, Vector3 c, float d, bool onPath, System.Random rng)
-        {
-            float jitter = 0.92f + (float)rng.NextDouble() * 0.16f;
-            if (onPath) return MeshBuilder.Shade(Dirt, jitter);
-
-            float alt = Altitude(d);
-            Vector3 n = Vector3.Cross(b - a, c - a).normalized;
-            float steep = 1f - Mathf.Abs(n.y);
-            if (steep > 0.2f) return MeshBuilder.Shade(RockGrey, jitter);
-
-            float patch = Mathf.PerlinNoise(a.x * 0.05f + 20f, a.z * 0.05f + 20f);
-            if (alt > 0.82f && patch > 0.42f) return MeshBuilder.Shade(Snow, 0.96f + (float)rng.NextDouble() * 0.04f);
-            if (alt > 0.68f) return MeshBuilder.Shade(patch > 0.55f ? RockGrey : AlpineGrass, jitter);
-            return MeshBuilder.Shade(patch > 0.5f ? Grass : ForestFloor, jitter);
-        }
-
-        void Scatter(MeshBuilder m, float d, System.Random rng)
-        {
-            float alt = Altitude(d);
-            // Forest thins out toward the treeline at about 70 % of the climb.
-            float treeChance = Mathf.Clamp01(1.05f - alt * 1.5f);
-            int tries = 5;
-            for (int i = 0; i < tries; i++)
-            {
-                if (rng.NextDouble() > treeChance) continue;
-                float side = rng.NextDouble() < 0.5 ? -1f : 1f;
-                float off = side * (4.5f + Mathf.Pow((float)rng.NextDouble(), 1.6f) * 62f);
-                Vector3 p = geo.GroundAt(d + (float)rng.NextDouble() * RowStep, off);
-                AddTree(m, p + Vector3.down * 0.3f, rng, 1f - alt * 0.45f);
-            }
-
-            float rockChance = 0.12f + alt * 0.55f;
-            if (rng.NextDouble() < rockChance)
-            {
-                float side = rng.NextDouble() < 0.5 ? -1f : 1f;
-                float off = side * (2.6f + (float)rng.NextDouble() * 40f);
-                Vector3 p = geo.GroundAt(d + (float)rng.NextDouble() * RowStep, off);
-                float size = 0.35f + (float)rng.NextDouble() * (0.8f + alt * 1.6f);
-                m.Rock(p + Vector3.up * size * 0.15f, size, RockGrey, rng);
-            }
-        }
-
-        static void AddTree(MeshBuilder m, Vector3 p, System.Random rng, float scale)
-        {
-            float h = (5.5f + (float)rng.NextDouble() * 6f) * scale;
-            float w = h * (0.2f + (float)rng.NextDouble() * 0.07f);
-            float twist = (float)rng.NextDouble() * 6f;
-            Color32 green = MeshBuilder.Shade(rng.NextDouble() < 0.5 ? Pine : PineLight, 0.85f + (float)rng.NextDouble() * 0.3f);
-            m.Cone(p, w * 0.16f, w * 0.1f, h * 0.3f, 5, Trunk, twist);
-            m.Cone(p + Vector3.up * h * 0.22f, w, 0, h * 0.45f, 6, green, twist);
-            m.Cone(p + Vector3.up * h * 0.45f, w * 0.75f, 0, h * 0.38f, 6, MeshBuilder.Shade(green, 1.08f), twist + 0.5f);
-            m.Cone(p + Vector3.up * h * 0.66f, w * 0.5f, 0, h * 0.34f, 6, MeshBuilder.Shade(green, 1.16f), twist + 1f);
         }
 
         void BuildMarkers()
@@ -187,7 +112,8 @@ namespace Treadmill.App.World
             for (int i = 1; i < segments.Count; i++)
             {
                 float d = (float)segments[i].StartM;
-                Vector3 p = geo.GroundAt(d, 2.2f);
+                for (int tries = 0; tries < 8 && geo.DistanceToFeature(d) < 6f; tries++) d += 4f;
+                Vector3 p = geo.GroundAt(d, -2.2f);
                 AddFlag(m, p, geo.RightAt(d), 2.6f, post, flags[i % flags.Length]);
             }
 
@@ -235,10 +161,58 @@ namespace Treadmill.App.World
                     dome.TriColors(p00, p11, p01, c0, c1, c0);
                 }
             }
-            dome.ToGameObject("Sky", backdrop, sky);
+            dome.ToGameObject("Sky", backdrop, sky, false);
 
+            BuildClouds();
             BuildRidge("Far range", 2500f, 240f, 620f, 11.3f, new Color(0.62f, 0.72f, 0.84f), 0.5f, (int)RenderQueue.Background + 10);
             BuildRidge("Near range", 1700f, 120f, 380f, 47.9f, new Color(0.45f, 0.56f, 0.66f), 0.72f, (int)RenderQueue.Background + 20);
+        }
+
+        /// <summary>Fair-weather clouds: clusters of flat-bottomed puffs far off, turning slowly around the sky.</summary>
+        void BuildClouds()
+        {
+            var m = new MeshBuilder();
+            var rng = new System.Random(52);
+            Color32 white = new Color32(255, 255, 255, 255);
+            for (int i = 0; i < 26; i++)
+            {
+                float around = (float)rng.NextDouble() * Mathf.PI * 2f;
+                float far = 1300f + (float)rng.NextDouble() * 1100f;
+                float high = 330f + (float)rng.NextDouble() * 520f;
+                Vector3 at = new Vector3(Mathf.Cos(around) * far, high, Mathf.Sin(around) * far);
+                Vector3 along = new Vector3(-Mathf.Sin(around), 0, Mathf.Cos(around));
+                float size = 70f + (float)rng.NextDouble() * 90f;
+                int puffs = 3 + rng.Next(4);
+                for (int k = 0; k < puffs; k++)
+                {
+                    float t = k - (puffs - 1) * 0.5f;
+                    float r = size * (1f - Mathf.Abs(t) / puffs) * (0.75f + (float)rng.NextDouble() * 0.4f);
+                    Vector3 c = at + along * (t * size * 0.75f) + Vector3.up * (r * 0.28f);
+                    CloudPuff(m, c, new Vector3(r, r * 0.5f, r * 0.8f), white, rng);
+                }
+            }
+            var mat = new Material(mountains) { renderQueue = (int)RenderQueue.Background + 5 };
+            clouds = m.ToGameObject("Clouds", backdrop, mat, false).transform;
+        }
+
+        // The sky shader is unlit, so the shading is painted in: bright tops, blue-grey flat bases.
+        static void CloudPuff(MeshBuilder m, Vector3 center, Vector3 radii, Color32 white, System.Random rng)
+        {
+            Color top = Color.white, bottom = Color.Lerp(new Color(0.72f, 0.79f, 0.88f), HorizonColor, 0.35f);
+            const int Seg = 8, Rings = 3;
+            for (int ring = 0; ring < Rings; ring++)
+            {
+                float e0 = Mathf.PI * 0.5f * ring / Rings, e1 = Mathf.PI * 0.5f * (ring + 1) / Rings;
+                Color32 c0 = Color.Lerp(bottom, top, Mathf.Sin(e0) * 0.8f + 0.2f), c1 = Color.Lerp(bottom, top, Mathf.Sin(e1) * 0.8f + 0.2f);
+                for (int s = 0; s < Seg; s++)
+                {
+                    float a0 = Mathf.PI * 2f * s / Seg, a1 = Mathf.PI * 2f * (s + 1) / Seg;
+                    Vector3 p00 = center + Vector3.Scale(Dir(a0, e0), radii), p01 = center + Vector3.Scale(Dir(a1, e0), radii);
+                    Vector3 p10 = center + Vector3.Scale(Dir(a0, e1), radii), p11 = center + Vector3.Scale(Dir(a1, e1), radii);
+                    m.TriColors(p00, p10, p11, c0, c1, c1);
+                    m.TriColors(p00, p11, p01, c0, c1, c0);
+                }
+            }
         }
 
         void BuildRidge(string name, float radius, float minHeight, float maxHeight, float seed, Color rock, float snowLine, int queue)
@@ -272,7 +246,7 @@ namespace Treadmill.App.World
                 m.TriColors(d0 + Vector3.up * mid0, d1 + Vector3.up * h1, d0 + Vector3.up * h0, rockColor, t1, t0);
             }
             var mat = new Material(mountains) { renderQueue = queue };
-            m.ToGameObject(name, backdrop, mat);
+            m.ToGameObject(name, backdrop, mat, false);
         }
 
         static Vector3 Dir(float azimuth, float elevation)

@@ -1,7 +1,7 @@
 {
   "name": "Treadmill.Editor",
   "rootNamespace": "Treadmill.EditorTools",
-  "references": [],
+  "references": ["Treadmill.App", "Treadmill.Core"],
   "includePlatforms": ["Editor"],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

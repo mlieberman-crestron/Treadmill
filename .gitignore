@@ -29,3 +29,6 @@ crashlytics-build.properties
 # OS
 .DS_Store
 Thumbs.db
+
+# Trail preview pictures (Treadmill > Render trail preview)
+/preview/

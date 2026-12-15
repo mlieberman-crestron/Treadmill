@@ -1,3 +1,4 @@
+using Treadmill.App.Audio;
 using Treadmill.App.Ble;
 using Treadmill.App.UI;
 using Treadmill.App.World;
@@ -86,7 +87,11 @@ namespace Treadmill.App
         /// <summary>What the deck is being asked to do right now, for the incline tile.</summary>
         public double TargetInclinePercent { get; private set; }
 
+        /// <summary>Trail sounds (wind, water, birdsong), with their on/off setting.</summary>
+        public Ambience Sound { get; private set; }
+
         TrailWorld world;
+        TrailLife life;
         CameraRig rig;
         double clock;
 
@@ -113,6 +118,8 @@ namespace Treadmill.App
             rig = new CameraRig(world.Geometry);
             rig.Update(0, 0, 0);
             world.FollowCamera(rig.Position);
+            life = new TrailLife(world.Geometry, world.Root, world.Lit);
+            Sound = new Ambience(world.Geometry, transform);
             gameObject.AddComponent<Hud>().Init(this);
         }
 
@@ -151,6 +158,7 @@ namespace Treadmill.App
             Session = new WorkoutSession(Route) { WeightKg = WeightKg };
             Incline.Resume();
             HikeUsedStrap = false;
+            life.Reset();
             Screen = AppScreen.Hiking;
         }
 
@@ -230,8 +238,14 @@ namespace Treadmill.App
                 }
             }
 
-            rig.Update((float)Session.DistanceM, (float)DisplaySpeedKmh * (Screen == AppScreen.Hiking ? FastForward : 0), dt);
+            bool hiking = Screen == AppScreen.Hiking;
+            float walked = (float)Session.DistanceM;
+            float pace = hiking ? FastForward : 0;
+            rig.Update(walked, (float)DisplaySpeedKmh * pace, dt);
             world.FollowCamera(rig.Position);
+            world.Tick(walked, hiking, Imperial);
+            life.Update(walked, (float)DisplaySpeedKmh / 3.6f * pace, dt, hiking, rig.Position);
+            Sound.Update(walked, hiking, dt);
         }
 
         void OnDestroy()
