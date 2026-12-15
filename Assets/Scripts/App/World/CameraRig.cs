@@ -24,9 +24,17 @@ namespace Treadmill.App.World
             camera.allowHDR = false;
             camera.allowMSAA = true;
             go.tag = "MainCamera";
+            go.AddComponent<AudioListener>();
         }
 
         public Vector3 Position { get { return camera.transform.position; } }
+        public Camera Camera { get { return camera; } }
+
+        /// <summary>Makes the next update jump straight to its view instead of easing into it.</summary>
+        public void Snap()
+        {
+            placed = false;
+        }
 
         public void Update(float distanceM, float speedKmh, float dt)
         {

@@ -15,6 +15,7 @@ namespace Treadmill.App.World
         readonly List<Vector3> normals = new List<Vector3>();
         readonly List<Color32> colors = new List<Color32>();
         readonly List<int> triangles = new List<int>();
+        readonly List<Vector2> uvs = new List<Vector2>();
 
         public int VertexCount { get { return vertices.Count; } }
 
@@ -68,6 +69,39 @@ namespace Treadmill.App.World
         {
             Tri(a, b, c, color, outward);
             Tri(a, c, d, color, outward);
+        }
+
+        /// <summary>A box given its centre and three half-extent vectors (which need not be axis-aligned).</summary>
+        public void Box(Vector3 c, Vector3 hx, Vector3 hy, Vector3 hz, Color32 color)
+        {
+            Quad(c + hx - hy - hz, c + hx + hy - hz, c + hx + hy + hz, c + hx - hy + hz, color, hx);
+            Quad(c - hx - hy - hz, c - hx + hy - hz, c - hx + hy + hz, c - hx - hy + hz, color, -hx);
+            Quad(c - hx + hy - hz, c + hx + hy - hz, c + hx + hy + hz, c - hx + hy + hz, MeshBuilder.Shade(color, 1.08f), hy);
+            Quad(c - hx - hy - hz, c + hx - hy - hz, c + hx - hy + hz, c - hx - hy + hz, MeshBuilder.Shade(color, 0.8f), -hy);
+            Quad(c - hx - hy + hz, c + hx - hy + hz, c + hx + hy + hz, c - hx + hy + hz, MeshBuilder.Shade(color, 0.94f), hz);
+            Quad(c - hx - hy - hz, c + hx - hy - hz, c + hx + hy - hz, c - hx + hy - hz, MeshBuilder.Shade(color, 0.9f), -hz);
+        }
+
+        /// <summary>An axis-aligned box from its centre and full size.</summary>
+        public void Box(Vector3 center, Vector3 size, Color32 color)
+        {
+            Box(center, Vector3.right * size.x * 0.5f, Vector3.up * size.y * 0.5f, Vector3.forward * size.z * 0.5f, color);
+        }
+
+        /// <summary>Triangle with texture coordinates, for the water and glow shaders. Normal is up.</summary>
+        public void TriUv(Vector3 a, Vector3 b, Vector3 c, Vector2 ua, Vector2 ub, Vector2 uc, Color32 ca, Color32 cb, Color32 cc)
+        {
+            while (uvs.Count < vertices.Count) uvs.Add(Vector2.zero);
+            TriColors(a, b, c, ca, cb, cc);
+            uvs.Add(ua);
+            uvs.Add(ub);
+            uvs.Add(uc);
+        }
+
+        public void QuadUv(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector2 ua, Vector2 ub, Vector2 uc, Vector2 ud, Color32 ca, Color32 cb, Color32 cc, Color32 cd)
+        {
+            TriUv(a, b, c, ua, ub, uc, ca, cb, cc);
+            TriUv(a, c, d, ua, uc, ud, ca, cc, cd);
         }
 
         /// <summary>Upright cone or tapered trunk: a ring at the base and a ring (or point) at the top.</summary>
@@ -135,6 +169,11 @@ namespace Treadmill.App.World
             mesh.SetVertices(vertices);
             mesh.SetNormals(normals);
             mesh.SetColors(colors);
+            if (uvs.Count > 0)
+            {
+                while (uvs.Count < vertices.Count) uvs.Add(Vector2.zero);
+                mesh.SetUVs(0, uvs);
+            }
             mesh.SetTriangles(triangles, 0);
             mesh.RecalculateBounds();
             return mesh;

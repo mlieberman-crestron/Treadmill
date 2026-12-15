@@ -5,25 +5,14 @@ using UnityEngine.Rendering;
 namespace Treadmill.App.World
 {
     /// <summary>
-    /// Builds the whole hike from code: terrain strip, path, trees, rocks,
+    /// Builds the whole hike from code: the land with its switchbacks, the path,
+    /// trees, rocks, streams, footbridges, the lake, trail posts, the pace glow,
     /// segment markers, summit flag, far mountains, sky and sun. There are no
     /// art assets yet, so the look is deliberately low-poly.
     /// </summary>
     public sealed class TrailWorld
     {
-        static readonly float[] Offsets = { -72, -52, -36, -24, -15, -9, -4.5f, -1.3f, 0, 1.3f, 4.5f, 9, 15, 24, 36, 52, 72 };
-        const float RowStep = 4f;
-        const int RowsPerChunk = 30;
-
-        static readonly Color32 Dirt = new Color32(150, 116, 78, 255);
-        static readonly Color32 Grass = new Color32(96, 142, 66, 255);
-        static readonly Color32 ForestFloor = new Color32(74, 112, 58, 255);
-        static readonly Color32 AlpineGrass = new Color32(150, 152, 96, 255);
-        static readonly Color32 RockGrey = new Color32(128, 126, 122, 255);
-        static readonly Color32 Snow = new Color32(238, 242, 248, 255);
-        static readonly Color32 Trunk = new Color32(92, 66, 44, 255);
-        static readonly Color32 Pine = new Color32(38, 92, 58, 255);
-        static readonly Color32 PineLight = new Color32(58, 118, 66, 255);
+        static readonly Color32 RockGrey = TerrainMesher.RockGrey;
 
         public static readonly Color HorizonColor = new Color(0.78f, 0.86f, 0.93f);
         static readonly Color ZenithColor = new Color(0.24f, 0.5f, 0.86f);
@@ -34,8 +23,14 @@ namespace Treadmill.App.World
         readonly Material sky;
         readonly Material mountains;
         Transform backdrop;
+        readonly TrailSigns signs;
+        readonly PaceGlow glow;
 
         public RouteGeometry Geometry { get { return geo; } }
+        public Transform Root { get { return root; } }
+
+        /// <summary>The lit, vertex-coloured material everything solid on the trail uses.</summary>
+        public Material Lit { get { return lit; } }
 
         public TrailWorld(RouteProfile route)
         {
@@ -51,9 +46,19 @@ namespace Treadmill.App.World
             mountains.renderQueue = (int)RenderQueue.Background + 10;
 
             BuildLighting();
-            BuildTerrainAndScenery();
+            new TerrainMesher(geo, root, lit).Build();
+            new WaterBuilder(geo, root, lit, new Material(Resources.Load<Shader>("Shaders/TrailWater"))).Build();
             BuildMarkers();
             BuildBackdrop();
+            signs = new TrailSigns(geo, root, lit);
+            glow = new PaceGlow(geo, root, Resources.Load<Shader>("Shaders/TrailGlow"));
+        }
+
+        /// <summary>Per-frame upkeep: posts follow the units setting, and the pace glow follows the walker.</summary>
+        public void Tick(float distanceM, bool hiking, bool imperial)
+        {
+            signs.Show(imperial);
+            glow.Update(distanceM, hiking);
         }
 
         /// <summary>Keeps the sky and far mountains centred on the camera.</summary>
@@ -81,99 +86,6 @@ namespace Treadmill.App.World
             RenderSettings.ambientLight = new Color(0.42f, 0.47f, 0.56f);
         }
 
-        // 0 at the trailhead, 1 at the summit: drives treeline and snow.
-        float Altitude(float d)
-        {
-            return Mathf.Clamp01(d / (float)geo.Route.LengthM);
-        }
-
-        void BuildTerrainAndScenery()
-        {
-            int rows = Mathf.CeilToInt((geo.MaxDistance - geo.MinDistance) / RowStep);
-            var rng = new System.Random(385);
-            int chunk = 0;
-            for (int r0 = 0; r0 < rows; r0 += RowsPerChunk, chunk++)
-            {
-                var ground = new MeshBuilder();
-                var scenery = new MeshBuilder();
-                int r1 = Mathf.Min(rows, r0 + RowsPerChunk);
-                for (int r = r0; r < r1; r++)
-                {
-                    float d0 = geo.MinDistance + r * RowStep;
-                    float d1 = d0 + RowStep;
-                    for (int c = 0; c < Offsets.Length - 1; c++)
-                    {
-                        Vector3 a = geo.GroundAt(d0, Offsets[c]);
-                        Vector3 b = geo.GroundAt(d1, Offsets[c]);
-                        Vector3 e = geo.GroundAt(d1, Offsets[c + 1]);
-                        Vector3 f = geo.GroundAt(d0, Offsets[c + 1]);
-                        bool onPath = Mathf.Abs(Offsets[c]) <= RouteGeometry.PathHalfWidth
-                            && Mathf.Abs(Offsets[c + 1]) <= RouteGeometry.PathHalfWidth
-                            && d0 <= (float)geo.Route.LengthM + 6f;
-                        ground.Tri(a, b, e, GroundColor(a, b, e, d0, onPath, rng), Vector3.up);
-                        ground.Tri(a, e, f, GroundColor(a, e, f, d0, onPath, rng), Vector3.up);
-                    }
-                    Scatter(scenery, d0, rng);
-                }
-                ground.ToGameObject("Ground " + chunk, root, lit);
-                if (scenery.VertexCount > 0) scenery.ToGameObject("Scenery " + chunk, root, lit);
-            }
-        }
-
-        Color32 GroundColor(Vector3 a, Vector3 b, Vector3 c, float d, bool onPath, System.Random rng)
-        {
-            float jitter = 0.92f + (float)rng.NextDouble() * 0.16f;
-            if (onPath) return MeshBuilder.Shade(Dirt, jitter);
-
-            float alt = Altitude(d);
-            Vector3 n = Vector3.Cross(b - a, c - a).normalized;
-            float steep = 1f - Mathf.Abs(n.y);
-            if (steep > 0.2f) return MeshBuilder.Shade(RockGrey, jitter);
-
-            float patch = Mathf.PerlinNoise(a.x * 0.05f + 20f, a.z * 0.05f + 20f);
-            if (alt > 0.82f && patch > 0.42f) return MeshBuilder.Shade(Snow, 0.96f + (float)rng.NextDouble() * 0.04f);
-            if (alt > 0.68f) return MeshBuilder.Shade(patch > 0.55f ? RockGrey : AlpineGrass, jitter);
-            return MeshBuilder.Shade(patch > 0.5f ? Grass : ForestFloor, jitter);
-        }
-
-        void Scatter(MeshBuilder m, float d, System.Random rng)
-        {
-            float alt = Altitude(d);
-            // Forest thins out toward the treeline at about 70 % of the climb.
-            float treeChance = Mathf.Clamp01(1.05f - alt * 1.5f);
-            int tries = 5;
-            for (int i = 0; i < tries; i++)
-            {
-                if (rng.NextDouble() > treeChance) continue;
-                float side = rng.NextDouble() < 0.5 ? -1f : 1f;
-                float off = side * (4.5f + Mathf.Pow((float)rng.NextDouble(), 1.6f) * 62f);
-                Vector3 p = geo.GroundAt(d + (float)rng.NextDouble() * RowStep, off);
-                AddTree(m, p + Vector3.down * 0.3f, rng, 1f - alt * 0.45f);
-            }
-
-            float rockChance = 0.12f + alt * 0.55f;
-            if (rng.NextDouble() < rockChance)
-            {
-                float side = rng.NextDouble() < 0.5 ? -1f : 1f;
-                float off = side * (2.6f + (float)rng.NextDouble() * 40f);
-                Vector3 p = geo.GroundAt(d + (float)rng.NextDouble() * RowStep, off);
-                float size = 0.35f + (float)rng.NextDouble() * (0.8f + alt * 1.6f);
-                m.Rock(p + Vector3.up * size * 0.15f, size, RockGrey, rng);
-            }
-        }
-
-        static void AddTree(MeshBuilder m, Vector3 p, System.Random rng, float scale)
-        {
-            float h = (5.5f + (float)rng.NextDouble() * 6f) * scale;
-            float w = h * (0.2f + (float)rng.NextDouble() * 0.07f);
-            float twist = (float)rng.NextDouble() * 6f;
-            Color32 green = MeshBuilder.Shade(rng.NextDouble() < 0.5 ? Pine : PineLight, 0.85f + (float)rng.NextDouble() * 0.3f);
-            m.Cone(p, w * 0.16f, w * 0.1f, h * 0.3f, 5, Trunk, twist);
-            m.Cone(p + Vector3.up * h * 0.22f, w, 0, h * 0.45f, 6, green, twist);
-            m.Cone(p + Vector3.up * h * 0.45f, w * 0.75f, 0, h * 0.38f, 6, MeshBuilder.Shade(green, 1.08f), twist + 0.5f);
-            m.Cone(p + Vector3.up * h * 0.66f, w * 0.5f, 0, h * 0.34f, 6, MeshBuilder.Shade(green, 1.16f), twist + 1f);
-        }
-
         void BuildMarkers()
         {
             var m = new MeshBuilder();
@@ -187,7 +99,8 @@ namespace Treadmill.App.World
             for (int i = 1; i < segments.Count; i++)
             {
                 float d = (float)segments[i].StartM;
-                Vector3 p = geo.GroundAt(d, 2.2f);
+                for (int tries = 0; tries < 8 && geo.DistanceToFeature(d) < 6f; tries++) d += 4f;
+                Vector3 p = geo.GroundAt(d, -2.2f);
                 AddFlag(m, p, geo.RightAt(d), 2.6f, post, flags[i % flags.Length]);
             }
 

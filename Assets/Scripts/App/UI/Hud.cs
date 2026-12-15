@@ -21,10 +21,7 @@ namespace Treadmill.App.UI
         static readonly Color Good = new Color(0.36f, 0.82f, 0.48f);
         static readonly Color Warn = new Color(0.98f, 0.6f, 0.2f);
         static readonly Color Muted = new Color(0.72f, 0.78f, 0.84f);
-        static readonly Color[] BandColors =
-        {
-            new Color(0.5f, 0.72f, 0.95f), new Color(0.4f, 0.84f, 0.55f), new Color(0.98f, 0.76f, 0.26f), new Color(0.97f, 0.48f, 0.3f),
-        };
+        static readonly Color[] BandColors = Treadmill.App.World.PaceGlow.BandColors;
         static readonly Color[] ZoneColors =
         {
             new Color(0.6f, 0.65f, 0.7f), new Color(0.45f, 0.7f, 0.95f), new Color(0.36f, 0.82f, 0.48f),
@@ -116,12 +113,13 @@ namespace Treadmill.App.UI
             else
             {
                 Color c = t.IsReady ? Good : Warn;
-                Text(new Rect(x, cy, w, 44), ConnectionText(t), 30, c, TextAnchor.MiddleCenter, true);
+                // Status lines wrap inside the panel, so long ones are never cut off at the sides.
+                Wrapped(new Rect(x + 30, cy - 14, w - 60, 72), ConnectionText(t), 28, c, TextAnchor.MiddleCenter, true);
                 if (!t.IsReady && app.ConnectingFor > 12 && !t.Transport.IsSimulated)
                 {
-                    Text(new Rect(x + 40, cy + 44, w - 80, 60),
-                        "Still looking. Wake the treadmill, and close Zwift, Kinomap or nRF Connect\non any device: a treadmill talks to one app at a time.",
-                        20, Muted, TextAnchor.MiddleCenter, false);
+                    Wrapped(new Rect(x + 50, cy + 56, w - 100, 84),
+                        "Still looking. Wake the treadmill, and close Zwift, Kinomap or nRF Connect on any device: a treadmill talks to one app at a time.",
+                        20, Muted, TextAnchor.UpperCenter, false);
                 }
                 if (t.IsReady)
                 {
@@ -174,6 +172,8 @@ namespace Treadmill.App.UI
             Text(new Rect(x + 50, sy, 250, 40), "Units", 24, Muted, TextAnchor.MiddleLeft, false);
             if (Button(new Rect(x + 300, sy, 190, 44), app.Imperial ? "mph · mi · ft" : "km/h · km · m", new Color(0.3f, 0.34f, 0.4f), 20))
                 app.Imperial = !app.Imperial;
+            if (Button(new Rect(x + 500, sy, 150, 44), app.Sound.Enabled ? "Sound on" : "Sound off", app.Sound.Enabled ? new Color(0.24f, 0.46f, 0.36f) : new Color(0.3f, 0.34f, 0.4f), 20))
+                app.Sound.SetEnabled(!app.Sound.Enabled);
 
             sy += 56;
             Text(new Rect(x + 50, sy, 250, 40), "Max heart rate", 24, Muted, TextAnchor.MiddleLeft, false);
@@ -577,6 +577,14 @@ namespace Treadmill.App.UI
             label.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
             label.normal.textColor = c;
             GUI.Label(r, s, label);
+        }
+
+        /// <summary>Text that wraps onto more lines to stay inside its box.</summary>
+        void Wrapped(Rect r, string s, int size, Color c, TextAnchor anchor, bool bold)
+        {
+            label.wordWrap = true;
+            Text(r, s, size, c, anchor, bold);
+            label.wordWrap = false;
         }
 
         bool Button(Rect r, string s, Color c, int size)
