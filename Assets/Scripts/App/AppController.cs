@@ -244,7 +244,7 @@ namespace Treadmill.App
             rig.Update(walked, (float)DisplaySpeedKmh * pace, dt);
             world.FollowCamera(rig.Position);
             world.Tick(walked, hiking, Imperial);
-            life.Update(walked, (float)DisplaySpeedKmh / 3.6f * pace, dt * Mathf.Max(1, pace), hiking, rig.Position);
+            life.Update(walked, (float)DisplaySpeedKmh / 3.6f * pace, dt, hiking, rig.Position);
             Sound.Update(walked, hiking, dt);
         }
 

@@ -99,7 +99,7 @@ namespace Treadmill.App.World
 
         /// <param name="userD">How far along the route you are.</param>
         /// <param name="userSpeed">Your speed in metres a second.</param>
-        /// <param name="dt">Seconds since the last frame (already multiplied by any fast-forward).</param>
+        /// <param name="dt">Real seconds since the last frame. Everyone else on the trail moves in real time, even when the simulator fast-forwards you.</param>
         /// <param name="spawning">False off the trail (menu, summary): nothing new appears.</param>
         public void Update(float userD, float userSpeed, float dt, bool spawning, Vector3 eye)
         {
@@ -131,7 +131,7 @@ namespace Treadmill.App.World
                 }
             }
 
-            UpdateHikers(userD, dt, eye);
+            UpdateHikers(userD, userSpeed, dt, eye);
             UpdateAnimals(userD, dt);
             UpdateBirds(dt);
             UpdateHawk(userD, dt);
@@ -147,7 +147,7 @@ namespace Treadmill.App.World
             {
                 h.Kind = HikerKind.Oncoming;
                 h.D = userD + Range(130f, 170f);
-                h.Speed = -Range(1.0f, 1.35f);
+                h.Speed = -Range(0.75f, 1.0f); // an easy downhill amble: with your own speed added it already closes quickly
                 h.Offset = -0.75f; // they keep to their right, which is your left
                 if (h.D > routeEnd - 5f) return false;
             }
@@ -162,10 +162,12 @@ namespace Treadmill.App.World
             else
             {
                 h.Kind = HikerKind.Overtaking;
-                h.D = userD - Range(22f, 30f);
-                h.Speed = userSpeed * Range(1.35f, 1.6f) + 0.25f;
+                // Only a little quicker than you (about half a mile an hour), so they draw
+                // level, say hi, and pull ahead slowly like a real walker would.
+                h.D = userD - Range(9f, 13f);
+                h.Speed = userSpeed + Range(0.2f, 0.32f);
                 h.Offset = -0.8f;
-                if (h.D < geo.MinDistance + 5f || userD > routeEnd - 120f) return false;
+                if (h.D < geo.MinDistance + 5f || userD > routeEnd - 120f || userSpeed > 2.3f) return false;
             }
             foreach (Hiker other in hikers)
             {
@@ -178,7 +180,7 @@ namespace Treadmill.App.World
             return true;
         }
 
-        void UpdateHikers(float userD, float dt, Vector3 eye)
+        void UpdateHikers(float userD, float userSpeed, float dt, Vector3 eye)
         {
             float routeEnd = (float)geo.Route.LengthM;
             for (int i = hikers.Count - 1; i >= 0; i--)
@@ -202,6 +204,8 @@ namespace Treadmill.App.World
                 }
                 if (h.Greeting > 0) h.Greeting -= dt;
 
+                // Someone overtaking keeps pace with you: if you speed up or slow down, so do they.
+                if (h.Kind == HikerKind.Overtaking) h.Speed = Mathf.MoveTowards(h.Speed, Mathf.Max(0.6f, userSpeed + (ahead > 25f ? 0.7f : 0.26f)), dt * 0.3f);
                 bool gone = ahead < -45f || ahead > 240f || h.D > routeEnd + 4f || h.D < geo.MinDistance + 2f;
                 if (gone)
                 {
