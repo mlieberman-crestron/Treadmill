@@ -37,7 +37,9 @@ namespace Treadmill.App.World
             {
                 if (segments[i + 1].Band == segments[i].Band) continue;
                 float change = (float)segments[i].EndM;
-                Color color = BandColors[(int)segments[i + 1].Band];
+                // Stronger than the on-screen colour, so it still reads as that colour over brown dirt in daylight.
+                Color.RGBToHSV(BandColors[(int)segments[i + 1].Band], out float hue, out float sat, out float val);
+                Color color = Color.HSVToRGB(hue, Mathf.Min(1f, sat * 1.5f + 0.15f), 1f);
                 var material = new Material(shader);
                 material.SetFloat("_Intensity", 0f);
                 GameObject go = Build(geo, change, color).ToGameObject("Pace glow " + Mathf.RoundToInt(change), root, material);
@@ -59,15 +61,15 @@ namespace Treadmill.App.World
                 // Brighter the nearer the change, then a short tail in the new pace's colour.
                 float k0 = Strength(d, from, change, to), k1 = Strength(d1, from, change, to);
                 // A soft wash over the whole width, and a bright strip along each edge.
-                Strip(m, geo, d, d1, -Half, Half, change, color, 0.16f * k0, 0.16f * k1);
-                Strip(m, geo, d, d1, -Half, -Half + 0.28f, change, color, 0.75f * k0, 0.75f * k1);
-                Strip(m, geo, d, d1, Half - 0.28f, Half, change, color, 0.75f * k0, 0.75f * k1);
+                Strip(m, geo, d, d1, -Half, Half, change, color, 0.34f * k0, 0.34f * k1);
+                Strip(m, geo, d, d1, -Half, -Half + 0.28f, change, color, 1f * k0, 1f * k1);
+                Strip(m, geo, d, d1, Half - 0.28f, Half, change, color, 1f * k0, 1f * k1);
             }
             // Bars across the path every 6 m, like the lights set into a crossing.
             for (float d = from + 6f; d < change - 1f; d += 6f)
             {
                 float k = Strength(d, from, change, to);
-                Strip(m, geo, d, d + 0.5f, -Half + 0.28f, Half - 0.28f, change, color, 0.6f * k, 0.6f * k);
+                Strip(m, geo, d, d + 0.5f, -Half + 0.28f, Half - 0.28f, change, color, 0.85f * k, 0.85f * k);
             }
             // The change line itself.
             Strip(m, geo, change - 0.6f, change + 0.6f, -Half, Half, change, color, 1f, 1f);

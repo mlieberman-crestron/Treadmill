@@ -1,4 +1,4 @@
-// Light painted on the path before a pace change: added on top of the dirt,
+// Light painted on the path before a pace change: laid over the dirt in the pace's colour,
 // with a pulse that runs toward the change line. uv.x = metres before the line.
 // Lives in Resources so it is always included in player builds.
 Shader "Treadmill/TrailGlow"
@@ -14,7 +14,7 @@ Shader "Treadmill/TrailGlow"
         {
             Cull Off
             ZWrite Off
-            Blend SrcAlpha One
+            Blend SrcAlpha OneMinusSrcAlpha
             Offset -1, -1
 
             CGPROGRAM
@@ -51,8 +51,8 @@ Shader "Treadmill/TrailGlow"
             {
                 // A wave of brightness every 12 m, running toward the line at about 8 m a second.
                 float wave = sin((i.uv.x + _Time.y * 8.0) * 0.5236);
-                float pulse = 0.6 + 0.4 * wave * wave;
-                return fixed4(i.color.rgb, i.color.a * pulse * _Intensity);
+                float pulse = 0.55 + 0.45 * wave * wave;
+                return fixed4(i.color.rgb, saturate(i.color.a * pulse * _Intensity));
             }
             ENDCG
         }

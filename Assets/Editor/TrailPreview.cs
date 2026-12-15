@@ -40,7 +40,7 @@ namespace Treadmill.EditorTools
 
             // Views along the walk: the start, a trail post, the creek bridge, the pace glow,
             // the switchbacks, the stream through the rock staircase, the lake, the high country, the summit.
-            float[] stops = { 5, 388, 640, 1108, 1126, 1175, 1236, 1330, 1344, 1400, 1470, 2050, 2120, 2200, 2430, 2470, 2700, 2920, 3180, 3292 };
+            float[] stops = { 5, 388, 240, 960, 1108, 1126, 1175, 1236, 1330, 1344, 1400, 1470, 2050, 2120, 2200, 2430, 2470, 2700, 2920, 3180, 3292 };
             for (int i = 0; i < stops.Length; i++)
             {
                 rig.Snap();
