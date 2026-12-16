@@ -32,6 +32,18 @@ namespace Treadmill.Core.Profiles
         public int MaxHeartRate = 180;
         public double WeightKg = WorkoutSession.DefaultWeightKg;
 
+        /// <summary>True to use <see cref="ZoneStartBpm"/> instead of zones from the maximum heart rate.</summary>
+        public bool CustomZones;
+
+        /// <summary>The hiker's own start of zones 1 to 5, in bpm.</summary>
+        public int[] ZoneStartBpm = new int[0];
+
+        /// <summary>The zones in use: the hiker's own, or 50 to 90 % of their maximum.</summary>
+        public HeartZoneSet Zones
+        {
+            get { return CustomZones && HeartZoneSet.Valid(ZoneStartBpm) ? new HeartZoneSet(ZoneStartBpm) : HeartZoneSet.FromMax(MaxHeartRate); }
+        }
+
         /// <summary>Every saved hike, oldest first.</summary>
         public List<HikeRecord> Hikes = new List<HikeRecord>();
 
@@ -44,6 +56,11 @@ namespace Treadmill.Core.Profiles
             MaxInclinePercent = Clamp(Math.Round(MaxInclinePercent), 2, 15);
             MaxHeartRate = (int)Clamp(MaxHeartRate, 120, 220);
             WeightKg = Clamp(WeightKg, 35, 180);
+            if (!HeartZoneSet.Valid(ZoneStartBpm))
+            {
+                ZoneStartBpm = HeartZoneSet.FromMax(MaxHeartRate).Starts;
+                CustomZones = false;
+            }
             if (Hikes == null) Hikes = new List<HikeRecord>();
             Hikes.RemoveAll(h => h == null);
         }
@@ -100,6 +117,14 @@ namespace Treadmill.Core.Profiles
         /// <summary>Seconds below zone 1 (index 0) and in zones 1 to 5.</summary>
         public double[] ZoneSeconds = new double[6];
 
+        /// <summary>Seconds per trace sample; 0 for hikes saved before traces existed.</summary>
+        public double TraceStepS;
+        public float[] TraceSpeedKmh = new float[0];
+        public float[] TraceHeartRate = new float[0];
+        public float[] TraceClimbedM = new float[0];
+
+        public bool HasTrace { get { return TraceStepS > 0 && TraceSpeedKmh != null && TraceSpeedKmh.Length > 1; } }
+
         /// <summary>A hike shorter than this is not worth keeping (a test start, a mis-tap).</summary>
         public const double MinMovingSeconds = 60;
 
@@ -111,6 +136,7 @@ namespace Treadmill.Core.Profiles
         /// <param name="startedLocal">Local time the hike started.</param>
         public static HikeRecord From(WorkoutSession s, DateTime startedLocal, int paceLevel, double inclineStrength)
         {
+            s.FlushTrace();
             var r = new HikeRecord
             {
                 StartedUtc = startedLocal.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture),
@@ -133,6 +159,10 @@ namespace Treadmill.Core.Profiles
                 AverageHeartRate = s.HasHeartRate ? s.AverageHeartRate : 0,
                 MaxHeartRate = s.HasHeartRate ? s.MaxHeartRate : 0,
                 ZoneSeconds = (double[])s.ZoneSeconds.Clone(),
+                TraceStepS = s.TraceStepS,
+                TraceSpeedKmh = s.TraceSpeedKmh.ToArray(),
+                TraceHeartRate = s.TraceHeartRate.ToArray(),
+                TraceClimbedM = s.TraceClimbedM.ToArray(),
             };
             return r;
         }

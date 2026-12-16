@@ -82,8 +82,9 @@ namespace Treadmill.App.UI
                 case AppScreen.Menu: DrawMenu(); break;
                 case AppScreen.Hiking: DrawHike(); break;
                 case AppScreen.Summary: DrawSummary(); break;
+                case AppScreen.History: DrawHistory(); break;
             }
-            if (app.Simulator != null && app.Screen != AppScreen.Summary) DrawSimulatorPanel();
+            if (app.Simulator != null && app.Screen != AppScreen.Summary && app.Screen != AppScreen.History) DrawSimulatorPanel();
             if (app.Treadmill != null) DrawLog();
         }
 
@@ -323,7 +324,9 @@ namespace Treadmill.App.UI
                 app.AddUser();
                 StartRename();
             }
-            py += 64;
+            py += 52;
+            if (Button(new Rect(x + 16, py, w - 32, 48), "My hikes, graphs & zones", new Color(0.2f, 0.45f, 0.7f), 21)) ShowHistory(null);
+            py += 62;
 
             DrawPersonStats(x + 20, py, w - 40, top + h - 10);
         }
@@ -565,7 +568,7 @@ namespace Treadmill.App.UI
             Text(new Rect(r.x + 160, r.y + 8, 125, 26), app.Heart.StrapLive ? "STRAP" : (bpm > 0 ? "TREADMILL" : ""), 14, Muted, TextAnchor.MiddleRight, true);
             if (bpm > 0)
             {
-                int zone = HeartRateZones.ZoneFor(bpm, app.MaxHeartRate);
+                int zone = app.Zones.ZoneFor(bpm);
                 Box(new Rect(r.x, r.y, 10, r.height), ZoneColors[zone]);
                 Text(new Rect(r.x + 20, r.y + 30, 150, 64), bpm.ToString(), 56, Color.white, TextAnchor.MiddleLeft, true);
                 Text(new Rect(r.x + 140, r.y + 52, 60, 30), "bpm", 20, Muted, TextAnchor.MiddleLeft, false);
@@ -665,7 +668,7 @@ namespace Treadmill.App.UI
                     Rect zr = new Rect(x + 50 + (z - 1) * (zw + 8), hy + 88, zw, 64);
                     Box(zr, new Color(1f, 1f, 1f, 0.06f));
                     Box(new Rect(zr.x, zr.y, zr.width, 5), ZoneColors[z]);
-                    Text(new Rect(zr.x, zr.y + 8, zr.width, 26), HeartRateZones.Names[z], 18, ZoneColors[z], TextAnchor.MiddleCenter, true);
+                    Text(new Rect(zr.x, zr.y + 8, zr.width, 26), HeartRateZones.Names[z] + "  " + app.Zones.RangeText(z), 18, ZoneColors[z], TextAnchor.MiddleCenter, true);
                     Text(new Rect(zr.x, zr.y + 34, zr.width, 26), Units.Time(s.ZoneSeconds[z] + (z == 1 ? s.ZoneSeconds[0] : 0)), 22, Color.white, TextAnchor.MiddleCenter, false);
                 }
             }
@@ -681,7 +684,12 @@ namespace Treadmill.App.UI
             {
                 Text(new Rect(x, y + h - 118, w, 28), "Lowering the deck. Slow the belt down when you're ready.", 20, Accent, TextAnchor.MiddleCenter, false);
             }
-            if (Button(new Rect(x + w / 2 - 190, y + h - 84, 380, 64), "Back to the trailhead", Accent, 26)) app.BackToMenu();
+            if (app.LastSaved != null)
+            {
+                if (Button(new Rect(x + w / 2 - 400, y + h - 84, 380, 64), "Back to the trailhead", Accent, 26)) app.BackToMenu();
+                if (Button(new Rect(x + w / 2 + 20, y + h - 84, 380, 64), "See this hike's graphs", new Color(0.2f, 0.45f, 0.7f), 26)) ShowHistory(app.LastSaved);
+            }
+            else if (Button(new Rect(x + w / 2 - 190, y + h - 84, 380, 64), "Back to the trailhead", Accent, 26)) app.BackToMenu();
         }
 
         void SummaryColumn(float x, float y, float w, string title, string[] names, string[] values)
@@ -693,6 +701,361 @@ namespace Treadmill.App.UI
                 float ry = y + 40 + i * 46;
                 Text(new Rect(x, ry, w, 42), names[i], 24, Muted, TextAnchor.MiddleLeft, false);
                 Text(new Rect(x, ry, w, 42), values[i], 30, Color.white, TextAnchor.MiddleRight, true);
+            }
+        }
+
+        // ---------- past hikes, graphs and heart zones ----------
+
+        enum HistoryView { Trends, Hike, Zones }
+
+        HistoryView historyView;
+        HikeRecord selectedHike;
+        int historyPage;
+        bool onlyThisTrail;
+        bool confirmDelete;
+        string historyUserId;
+
+        const int RowsPerPage = 9;
+        const int TrendHikes = 20;
+
+        static readonly string[] ZoneFeel = { "", "Very light: warm-up, recovery", "Light: easy, all-day pace", "Moderate: steady aerobic work", "Hard: near your limit for long climbs", "Maximum: short bursts only" };
+
+        /// <summary>Opens the history screen, optionally on one hike's graphs.</summary>
+        void ShowHistory(HikeRecord hike)
+        {
+            selectedHike = hike;
+            historyView = hike != null ? HistoryView.Hike : HistoryView.Trends;
+            historyPage = 0;
+            confirmDelete = false;
+            app.OpenHistory();
+        }
+
+        List<HikeRecord> FilteredHikes()
+        {
+            var list = new List<HikeRecord>();
+            List<HikeRecord> all = app.User.Hikes;
+            for (int i = all.Count - 1; i >= 0; i--)
+                if (!onlyThisTrail || all[i].RouteId == app.Route.Id) list.Add(all[i]);
+            return list;
+        }
+
+        void DrawHistory()
+        {
+            UserProfile me = app.User;
+            if (historyUserId != me.Id)
+            {
+                historyUserId = me.Id;
+                selectedHike = null;
+                if (historyView == HistoryView.Hike) historyView = HistoryView.Trends;
+            }
+            if (selectedHike != null && !me.Hikes.Contains(selectedHike))
+            {
+                selectedHike = null;
+                historyView = HistoryView.Trends;
+            }
+
+            float px = 24, py = 24, pw = width - 48, ph = CanvasHeight - 48;
+            Box(new Rect(px, py, pw, ph), PanelStrong);
+            Text(new Rect(px + 24, py + 14, 600, 56), me.Name + "'s hikes", 40, PersonColor(me), TextAnchor.MiddleLeft, true);
+
+            Color grey = new Color(0.3f, 0.34f, 0.4f);
+            float bx = px + pw - 24;
+            bx -= 170;
+            if (Button(new Rect(bx, py + 18, 170, 52), "Back", Accent, 24)) app.CloseHistory();
+            bx -= 190;
+            if (Button(new Rect(bx, py + 18, 180, 52), "Heart zones", historyView == HistoryView.Zones ? Good : grey, 22))
+            {
+                historyView = historyView == HistoryView.Zones ? (selectedHike != null ? HistoryView.Hike : HistoryView.Trends) : HistoryView.Zones;
+            }
+            bx -= 330;
+            string filter = onlyThisTrail ? "Only " + app.Route.Name : "All trails";
+            if (Button(new Rect(bx, py + 18, 320, 52), filter, grey, 20))
+            {
+                onlyThisTrail = !onlyThisTrail;
+                historyPage = 0;
+            }
+
+            List<HikeRecord> hikes = FilteredHikes();
+            float listX = px + 20, listW = 500, listY = py + 92;
+            DrawHikeList(hikes, listX, listY, listW);
+
+            float rx = listX + listW + 28, rw = px + pw - 20 - rx;
+            Rect right = new Rect(rx, listY, rw, py + ph - 20 - listY);
+            switch (historyView)
+            {
+                case HistoryView.Zones: DrawZoneEditor(right); break;
+                case HistoryView.Hike: DrawHikeDetail(right, selectedHike); break;
+                default: DrawTrends(right, hikes); break;
+            }
+        }
+
+        void DrawHikeList(List<HikeRecord> hikes, float x, float y, float w)
+        {
+            bool imp = app.Imperial;
+            if (hikes.Count == 0)
+            {
+                Wrapped(new Rect(x, y, w, 120), onlyThisTrail ? "No hikes on this trail yet." : "No hikes yet. Each hike you finish or end (a minute or more) is saved here.", 22, Muted, TextAnchor.UpperLeft, false);
+                return;
+            }
+            int pages = (hikes.Count + RowsPerPage - 1) / RowsPerPage;
+            historyPage = Mathf.Clamp(historyPage, 0, pages - 1);
+            float rowH = 84;
+            for (int i = historyPage * RowsPerPage, n = 0; i < hikes.Count && n < RowsPerPage; i++, n++)
+            {
+                HikeRecord h = hikes[i];
+                Rect row = new Rect(x, y + n * rowH, w, rowH - 6);
+                bool sel = h == selectedHike && historyView == HistoryView.Hike;
+                Box(row, sel ? new Color(1f, 1f, 1f, 0.16f) : new Color(1f, 1f, 1f, 0.05f));
+                Box(new Rect(row.x, row.y, 6, row.height), h.Finished ? Good : Muted);
+                Text(new Rect(row.x + 18, row.y + 6, w - 150, 32), DayText(h) + "  ·  " + h.RouteName, 21, Color.white, TextAnchor.MiddleLeft, true);
+                Text(new Rect(row.x + 18, row.y + 6, w - 32, 32), h.Finished ? "finished" : Mathf.RoundToInt((float)h.Progress * 100) + "%", 17, h.Finished ? Good : Muted, TextAnchor.MiddleRight, false);
+                string line = Units.Distance(h.DistanceM, imp) + " " + Units.DistanceUnit(imp)
+                    + "  ·  " + Units.Time(h.MovingTimeS)
+                    + "  ·  " + Units.Speed(h.AverageSpeedKmh, imp) + " " + Units.SpeedUnit(imp)
+                    + "  ·  " + Units.Height(h.ClimbedM, imp) + " " + Units.HeightUnit(imp)
+                    + (h.AverageHeartRate > 0 ? "  ·  HR " + h.AverageHeartRate : "");
+                Text(new Rect(row.x + 18, row.y + 40, w - 32, 30), line, 18, Muted, TextAnchor.MiddleLeft, false);
+                if (GUI.Button(row, GUIContent.none, GUIStyle.none))
+                {
+                    selectedHike = h;
+                    historyView = HistoryView.Hike;
+                    confirmDelete = false;
+                }
+            }
+            float by = y + RowsPerPage * rowH + 4;
+            Color grey = new Color(0.3f, 0.34f, 0.4f);
+            if (historyPage > 0 && Button(new Rect(x, by, 150, 50), "Newer", grey, 20)) historyPage--;
+            Text(new Rect(x, by, w, 50), "Page " + (historyPage + 1) + " of " + pages + "  ·  " + hikes.Count + " hikes", 18, Muted, TextAnchor.MiddleCenter, false);
+            if (historyPage < pages - 1 && Button(new Rect(x + w - 150, by, 150, 50), "Older", grey, 20)) historyPage++;
+        }
+
+        static string DayText(HikeRecord h)
+        {
+            System.DateTime? d = h.Day;
+            return d.HasValue ? d.Value.ToString("ddd MMM d", System.Globalization.CultureInfo.InvariantCulture) : "?";
+        }
+
+        void DrawTrends(Rect r, List<HikeRecord> newestFirst)
+        {
+            bool imp = app.Imperial;
+            int n = Mathf.Min(TrendHikes, newestFirst.Count);
+            Text(new Rect(r.x, r.y, r.width, 30), "TRENDS", 20, Accent, TextAnchor.MiddleLeft, true);
+            Text(new Rect(r.x, r.y, r.width, 30), n > 0 ? "last " + n + (n == 1 ? " hike" : " hikes") + (onlyThisTrail ? " on this trail" : "") + ". Tap a hike for its graphs." : "", 18, Muted, TextAnchor.MiddleRight, false);
+            if (n == 0) return;
+
+            var speed = new float[n];
+            var heart = new float[n];
+            var climb = new float[n];
+            var heartColors = new Color[n];
+            var labels = new string[n];
+            for (int i = 0; i < n; i++)
+            {
+                HikeRecord h = newestFirst[n - 1 - i];
+                speed[i] = (float)(imp ? h.AverageSpeedKmh / Units.KmPerMile : h.AverageSpeedKmh);
+                heart[i] = h.AverageHeartRate;
+                heartColors[i] = ZoneColors[app.Zones.ZoneFor(h.AverageHeartRate)];
+                climb[i] = (float)(imp ? h.ClimbedM * Units.FeetPerMetre : h.ClimbedM);
+                System.DateTime? d = h.Day;
+                labels[i] = d.HasValue ? d.Value.Month + "/" + d.Value.Day : "";
+            }
+            float ch = (r.height - 40 - 2 * 16) / 3f, cy = r.y + 40;
+            BarChart(new Rect(r.x, cy, r.width, ch), "AVERAGE SPEED", speed, null, new Color(0.45f, 0.7f, 0.95f), labels, null, null, v => v.ToString("0.0") + " " + Units.SpeedUnit(imp), false);
+            cy += ch + 16;
+            BarChart(new Rect(r.x, cy, r.width, ch), "AVERAGE HEART RATE", heart, heartColors, Muted, labels, null, null, v => Mathf.RoundToInt(v) + " bpm", false);
+            cy += ch + 16;
+            BarChart(new Rect(r.x, cy, r.width, ch), "CLIMBED", climb, null, Good, labels, null, null, v => Mathf.RoundToInt(v) + " " + Units.HeightUnit(imp), true);
+        }
+
+        void DrawHikeDetail(Rect r, HikeRecord h)
+        {
+            if (h == null) return;
+            bool imp = app.Imperial;
+            string when = DayText(h);
+            System.DateTime started;
+            if (System.DateTime.TryParse(h.StartedUtc, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out started))
+                when += ", " + started.ToLocalTime().ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
+            Text(new Rect(r.x, r.y - 4, r.width, 36), h.RouteName, 28, Color.white, TextAnchor.MiddleLeft, true);
+            Text(new Rect(r.x, r.y - 4, r.width, 36), when + "  ·  " + (h.Finished ? "finished" : "ended at " + Mathf.RoundToInt((float)h.Progress * 100) + "%"), 18, h.Finished ? Good : Muted, TextAnchor.MiddleRight, false);
+            string facts = Units.Distance(h.DistanceM, imp) + " " + Units.DistanceUnit(imp)
+                + "   ·   " + Units.Time(h.MovingTimeS) + " moving"
+                + "   ·   " + Units.Speed(h.AverageSpeedKmh, imp) + " " + Units.SpeedUnit(imp) + " average"
+                + "   ·   " + Units.Height(h.ClimbedM, imp) + " " + Units.HeightUnit(imp) + " climbed"
+                + "   ·   " + Mathf.RoundToInt((float)h.EnergyKcal) + " kcal"
+                + (h.AverageHeartRate > 0 ? "   ·   HR " + h.AverageHeartRate + " avg, " + h.MaxHeartRate + " max" : "")
+                + "   ·   pace level " + h.PaceLevel;
+            Wrapped(new Rect(r.x, r.y + 34, r.width, 56), facts, 19, Muted, TextAnchor.UpperLeft, false);
+
+            // Fix-ups for a shared iPad: a hike saved under the wrong hiker, or one not worth keeping.
+            float bx = r.x, by = r.y + 94;
+            Color grey = new Color(0.3f, 0.34f, 0.4f);
+            if (Button(new Rect(bx, by, 150, 44), "Trends", grey, 18))
+            {
+                historyView = HistoryView.Trends;
+                selectedHike = null;
+                return;
+            }
+            bx += 160;
+            foreach (UserProfile other in app.Profiles.Profiles)
+            {
+                if (other == app.User) continue;
+                string label = "Move to " + other.Name;
+                float bw = Mathf.Max(150, 14 + label.Length * 10);
+                if (bx + bw > r.xMax - 190) break;
+                if (Button(new Rect(bx, by, bw, 44), label, grey, 18))
+                {
+                    app.MoveHike(h, other.Id);
+                    selectedHike = null;
+                    historyView = HistoryView.Trends;
+                    return;
+                }
+                bx += bw + 10;
+            }
+            if (Button(new Rect(r.xMax - 180, by, 180, 44), confirmDelete ? "Tap again to delete" : "Delete hike", confirmDelete ? new Color(0.75f, 0.15f, 0.12f) : grey, confirmDelete ? 16 : 18))
+            {
+                if (!confirmDelete) confirmDelete = true;
+                else
+                {
+                    app.DeleteHike(h);
+                    confirmDelete = false;
+                    selectedHike = null;
+                    historyView = HistoryView.Trends;
+                    return;
+                }
+            }
+
+            float top = by + 60;
+            if (!h.HasTrace)
+            {
+                Text(new Rect(r.x, top, r.width, 40), "No graphs for this hike (saved before graphs were added).", 20, Muted, TextAnchor.MiddleLeft, false);
+                return;
+            }
+            int n = h.TraceSpeedKmh.Length;
+            var speed = new float[n];
+            var climb = new float[n];
+            var heartColors = new Color[n];
+            bool anyHeart = false;
+            for (int i = 0; i < n; i++)
+            {
+                speed[i] = (float)(imp ? h.TraceSpeedKmh[i] / Units.KmPerMile : h.TraceSpeedKmh[i]);
+                climb[i] = (float)(imp ? h.TraceClimbedM[i] * Units.FeetPerMetre : h.TraceClimbedM[i]);
+                int bpm = i < h.TraceHeartRate.Length ? Mathf.RoundToInt(h.TraceHeartRate[i]) : 0;
+                heartColors[i] = ZoneColors[app.Zones.ZoneFor(bpm)];
+                if (bpm > 0) anyHeart = true;
+            }
+            string end = Units.Time(n * h.TraceStepS);
+            int charts = anyHeart ? 3 : 2;
+            float ch = (r.yMax - top - (charts - 1) * 16) / charts, cy = top;
+            BarChart(new Rect(r.x, cy, r.width, ch), "SPEED", speed, null, new Color(0.45f, 0.7f, 0.95f), null, "0:00", end, v => v.ToString("0.0") + " " + Units.SpeedUnit(imp), false);
+            cy += ch + 16;
+            if (anyHeart)
+            {
+                BarChart(new Rect(r.x, cy, r.width, ch), "HEART RATE (zone colours)", h.TraceHeartRate, heartColors, Muted, null, "0:00", end, v => Mathf.RoundToInt(v) + " bpm", false);
+                cy += ch + 16;
+            }
+            BarChart(new Rect(r.x, cy, r.width, ch), "CLIMBED SO FAR", climb, null, Good, null, "0:00", end, v => Mathf.RoundToInt(v) + " " + Units.HeightUnit(imp), true);
+        }
+
+        void DrawZoneEditor(Rect r)
+        {
+            UserProfile me = app.User;
+            HeartZoneSet zones = app.Zones;
+            Text(new Rect(r.x, r.y, r.width, 30), "HEART ZONES", 20, Accent, TextAnchor.MiddleLeft, true);
+            Wrapped(new Rect(r.x, r.y + 34, r.width, 60),
+                me.CustomZones
+                    ? "These are " + me.Name + "'s own zones. Each one starts at the bpm shown. The high heart rate warning comes on in zone 5."
+                    : "Zones now come from " + me.Name + "'s max heart rate (" + me.MaxHeartRate + "): 50, 60, 70, 80 and 90 %. Change any zone to set your own, for example from a fitness test or your doctor.",
+                19, Muted, TextAnchor.UpperLeft, false);
+
+            Color grey = new Color(0.3f, 0.34f, 0.4f);
+            float y = r.y + 108;
+            for (int z = 1; z <= HeartZoneSet.Count; z++)
+            {
+                Rect row = new Rect(r.x, y, r.width, 92);
+                Box(row, new Color(1f, 1f, 1f, 0.05f));
+                Box(new Rect(row.x, row.y, 8, row.height), ZoneColors[z]);
+                Text(new Rect(row.x + 24, row.y + 8, 200, 36), HeartRateZones.Names[z], 26, ZoneColors[z], TextAnchor.MiddleLeft, true);
+                Text(new Rect(row.x + 24, row.y + 46, row.width - 420, 34), ZoneFeel[z], 18, Muted, TextAnchor.MiddleLeft, false);
+                float cx = row.xMax - 390;
+                Text(new Rect(cx, row.y + 8, 160, 76), zones.RangeText(z) + " bpm", 22, Color.white, TextAnchor.MiddleLeft, true);
+                cx += 170;
+                if (Button(new Rect(cx, row.y + 20, 60, 52), "–", grey, 28)) app.AdjustZone(z, -1);
+                Text(new Rect(cx + 62, row.y + 20, 86, 52), zones.StartOf(z).ToString(), 28, Color.white, TextAnchor.MiddleCenter, true);
+                if (Button(new Rect(cx + 150, row.y + 20, 60, 52), "+", grey, 28)) app.AdjustZone(z, 1);
+                y += 100;
+            }
+            if (me.CustomZones)
+            {
+                if (Button(new Rect(r.x, y + 10, 420, 56), "Go back to % of max heart rate", grey, 20)) app.ResetZones();
+            }
+            Text(new Rect(r.x, y + 76, r.width, 30), "Changes apply to new hikes and to the colours in the graphs.", 18, Muted, TextAnchor.MiddleLeft, false);
+        }
+
+        /// <summary>
+        /// Bars of values over a time axis (oldest left). Values of 0 are gaps. Long series
+        /// are averaged down to about one bar per 3 units of width.
+        /// </summary>
+        void BarChart(Rect r, string title, float[] values, Color[] colors, Color color, string[] labels, string footLeft, string footRight,
+            System.Func<float, string> format, bool fromZero)
+        {
+            Box(r, new Color(1f, 1f, 1f, 0.04f));
+            if (Event.current.type != EventType.Repaint) return;
+            Text(new Rect(r.x + 12, r.y + 4, r.width - 24, 26), title, 17, Muted, TextAnchor.MiddleLeft, true);
+
+            float lo = float.MaxValue, hi = 0;
+            foreach (float v in values)
+            {
+                if (v <= 0) continue;
+                lo = Mathf.Min(lo, v);
+                hi = Mathf.Max(hi, v);
+            }
+            if (hi <= 0)
+            {
+                Text(new Rect(r.x, r.y, r.width, r.height), "no data", 18, Muted, TextAnchor.MiddleCenter, false);
+                return;
+            }
+            float last = 0;
+            for (int i = values.Length - 1; i >= 0 && last <= 0; i--) last = values[i];
+            Text(new Rect(r.x + 12, r.y + 4, r.width - 24, 26), (labels != null ? "latest " : "end ") + format(last), 17, Color.white, TextAnchor.MiddleRight, true);
+
+            float bottom = fromZero ? 0 : lo - (hi - lo) * 0.25f - 0.0001f;
+            if (!fromZero && hi - lo < hi * 0.05f) bottom = hi * 0.8f;
+            if (bottom < 0) bottom = 0;
+            float axisW = 96, foot = labels != null || footLeft != null ? 22 : 6;
+            Rect plot = new Rect(r.x + axisW, r.y + 32, r.width - axisW - 12, r.height - 32 - foot - 4);
+            Text(new Rect(r.x + 4, plot.y - 10, axisW - 10, 22), format(hi), 14, Muted, TextAnchor.MiddleRight, false);
+            Text(new Rect(r.x + 4, plot.yMax - 12, axisW - 10, 22), format(bottom), 14, Muted, TextAnchor.MiddleRight, false);
+            Box(new Rect(plot.x, plot.yMax, plot.width, 1), new Color(1f, 1f, 1f, 0.2f));
+
+            int n = values.Length;
+            int bars = Mathf.Min(n, Mathf.Max(1, Mathf.FloorToInt(plot.width / 3f)));
+            float slot = plot.width / bars;
+            float gap = slot > 12 ? slot * 0.2f : 0;
+            for (int b = 0; b < bars; b++)
+            {
+                int from = b * n / bars, to = Mathf.Max(from + 1, (b + 1) * n / bars);
+                float sum = 0;
+                int count = 0;
+                for (int i = from; i < to; i++) if (values[i] > 0) { sum += values[i]; count++; }
+                if (count == 0) continue;
+                float v = sum / count;
+                float hgt = Mathf.Clamp01((v - bottom) / (hi - bottom)) * plot.height;
+                Color c = colors != null ? colors[Mathf.Min(n - 1, (from + to) / 2)] : color;
+                Box(new Rect(plot.x + b * slot + gap / 2, plot.yMax - hgt, Mathf.Max(1f, slot - gap), Mathf.Max(2f, hgt)), c);
+            }
+
+            if (labels != null)
+            {
+                int every = Mathf.Max(1, Mathf.CeilToInt(44f / slot));
+                for (int b = 0; b < bars && b < labels.Length; b++)
+                {
+                    if ((bars - 1 - b) % every != 0) continue;
+                    Text(new Rect(plot.x + b * slot - 20, plot.yMax + 2, slot + 40, 20), labels[b], 13, Muted, TextAnchor.MiddleCenter, false);
+                }
+            }
+            else if (footLeft != null)
+            {
+                Text(new Rect(plot.x, plot.yMax + 2, 200, 20), footLeft, 14, Muted, TextAnchor.MiddleLeft, false);
+                Text(new Rect(plot.xMax - 200, plot.yMax + 2, 200, 20), footRight, 14, Muted, TextAnchor.MiddleRight, false);
             }
         }
 

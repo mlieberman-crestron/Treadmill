@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Treadmill.Core.Ftms;
 using Treadmill.Core.Routes;
 
@@ -11,6 +12,30 @@ namespace Treadmill.Core.Workout
 
         int energyAtStart = -1;
         double distanceAtStart = -1;
+
+        /// <summary>The hiker's heart zones; null means zones from the maximum given to <see cref="Update"/>.</summary>
+        public HeartZoneSet Zones;
+
+        // ---- trace: the hike over time, for graphs ----
+
+        /// <summary>Trace samples are averaged over this many seconds at first; the step doubles on long hikes.</summary>
+        public const double FirstTraceStepS = 10;
+
+        /// <summary>Most samples kept; past this, neighbours merge and the step doubles.</summary>
+        public const int MaxTraceSamples = 720;
+
+        public double TraceStepS { get; private set; } = FirstTraceStepS;
+
+        /// <summary>Average belt speed of each step.</summary>
+        public readonly List<float> TraceSpeedKmh = new List<float>();
+
+        /// <summary>Average heart rate of each step, 0 where there was none.</summary>
+        public readonly List<float> TraceHeartRate = new List<float>();
+
+        /// <summary>Metres climbed so far at the end of each step.</summary>
+        public readonly List<float> TraceClimbedM = new List<float>();
+
+        double traceTime, traceSpeedSum, traceHeartSum, traceHeartTime;
 
         /// <summary>Body weight used for the energy estimate.</summary>
         public double WeightKg = DefaultWeightKg;
@@ -111,8 +136,10 @@ namespace Treadmill.Core.Workout
                 heartSeconds += dt;
                 MaxHeartRate = Math.Max(MaxHeartRate, heartRateBpm);
                 MinHeartRate = MinHeartRate == 0 ? heartRateBpm : Math.Min(MinHeartRate, heartRateBpm);
-                ZoneSeconds[HeartRateZones.ZoneFor(heartRateBpm, maxHeartRateSetting)] += dt;
+                ZoneSeconds[Zones != null ? Zones.ZoneFor(heartRateBpm) : HeartRateZones.ZoneFor(heartRateBpm, maxHeartRateSetting)] += dt;
             }
+
+            if (started) Trace(dt, speedKmh >= 0.1 ? speedKmh : 0, heartRateBpm);
 
             if (treadmillEnergyKcal >= 0)
             {
@@ -129,7 +156,57 @@ namespace Treadmill.Core.Workout
             {
                 DistanceM = Route.LengthM;
                 Finished = true;
+                FlushTrace();
             }
+        }
+
+        void Trace(double dt, double speedKmh, int heartRateBpm)
+        {
+            traceTime += dt;
+            traceSpeedSum += speedKmh * dt;
+            if (heartRateBpm > 0)
+            {
+                traceHeartSum += heartRateBpm * dt;
+                traceHeartTime += dt;
+            }
+            if (traceTime >= TraceStepS) FlushTrace();
+        }
+
+        /// <summary>Closes the step in progress, so a hike that ends mid-step keeps its last seconds.</summary>
+        public void FlushTrace()
+        {
+            if (traceTime <= 0) return;
+            TraceSpeedKmh.Add((float)(traceSpeedSum / traceTime));
+            TraceHeartRate.Add(traceHeartTime > 0 ? (float)(traceHeartSum / traceHeartTime) : 0f);
+            TraceClimbedM.Add((float)ClimbedM);
+            traceTime = traceSpeedSum = traceHeartSum = traceHeartTime = 0;
+            if (TraceSpeedKmh.Count > MaxTraceSamples) HalveTrace();
+        }
+
+        void HalveTrace()
+        {
+            int n = TraceSpeedKmh.Count / 2;
+            for (int i = 0; i < n; i++)
+            {
+                int a = 2 * i, b = a + 1;
+                float ha = TraceHeartRate[a], hb = TraceHeartRate[b];
+                TraceSpeedKmh[i] = (TraceSpeedKmh[a] + TraceSpeedKmh[b]) / 2f;
+                TraceHeartRate[i] = ha > 0 && hb > 0 ? (ha + hb) / 2f : Math.Max(ha, hb);
+                TraceClimbedM[i] = TraceClimbedM[b];
+            }
+            // An odd last sample stays as it is.
+            int keep = n + (TraceSpeedKmh.Count % 2);
+            if (TraceSpeedKmh.Count % 2 == 1)
+            {
+                int last = TraceSpeedKmh.Count - 1;
+                TraceSpeedKmh[n] = TraceSpeedKmh[last];
+                TraceHeartRate[n] = TraceHeartRate[last];
+                TraceClimbedM[n] = TraceClimbedM[last];
+            }
+            TraceSpeedKmh.RemoveRange(keep, TraceSpeedKmh.Count - keep);
+            TraceHeartRate.RemoveRange(keep, TraceHeartRate.Count - keep);
+            TraceClimbedM.RemoveRange(keep, TraceClimbedM.Count - keep);
+            TraceStepS *= 2;
         }
     }
 }

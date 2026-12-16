@@ -15,6 +15,7 @@ namespace Treadmill.App
         Menu,
         Hiking,
         Summary,
+        History,
     }
 
     /// <summary>Owns the treadmill link, the workout and the world, and ties them together each frame.</summary>
@@ -123,6 +124,65 @@ namespace Treadmill.App
             SaveUser();
         }
 
+        /// <summary>The active hiker's heart zones (their own, or from their maximum).</summary>
+        public HeartZoneSet Zones { get; private set; }
+
+        public void SetCustomZones(bool on)
+        {
+            User.CustomZones = on;
+            SaveUser();
+        }
+
+        /// <summary>Moves the start of one of the hiker's own zones (1 to 5) by some bpm.</summary>
+        public void AdjustZone(int zone, int delta)
+        {
+            User.ZoneStartBpm = HeartZoneSet.Adjust(User.Zones.Starts, zone, delta);
+            User.CustomZones = true;
+            SaveUser();
+        }
+
+        /// <summary>Back to 50 to 90 % of the maximum heart rate.</summary>
+        public void ResetZones()
+        {
+            User.ZoneStartBpm = HeartZoneSet.FromMax(User.MaxHeartRate).Starts;
+            User.CustomZones = false;
+            SaveUser();
+        }
+
+        /// <summary>From the menu or a hike's summary: the hiker's past hikes, graphs and heart zones.</summary>
+        public void OpenHistory()
+        {
+            if (Screen == AppScreen.Summary) BackToMenu();
+            if (Screen == AppScreen.Menu) Screen = AppScreen.History;
+        }
+
+        public void CloseHistory()
+        {
+            if (Screen == AppScreen.History) Screen = AppScreen.Menu;
+        }
+
+        /// <summary>Removes one of the active hiker's saved hikes.</summary>
+        public void DeleteHike(HikeRecord hike)
+        {
+            if (User.Hikes.Remove(hike)) ProfileStore.Save(Profiles);
+        }
+
+        /// <summary>Gives a hike saved under the wrong hiker to the right one (kept in date order).</summary>
+        public void MoveHike(HikeRecord hike, string toId)
+        {
+            UserProfile to = Profiles.ById(toId);
+            if (to == null || to == User || !User.Hikes.Remove(hike)) return;
+            int at = to.Hikes.Count;
+            while (at > 0 && string.CompareOrdinal(to.Hikes[at - 1].StartedUtc, hike.StartedUtc) > 0) at--;
+            to.Hikes.Insert(at, hike);
+            ProfileStore.Save(Profiles);
+        }
+
+        WorkoutSession NewSession()
+        {
+            return new WorkoutSession(Route) { WeightKg = WeightKg, Zones = Zones };
+        }
+
         /// <summary>Clamps the active hiker's settings, copies them into the running app and saves.</summary>
         void SaveUser()
         {
@@ -140,15 +200,18 @@ namespace Treadmill.App
             WeightKg = u.WeightKg;
             Incline.DifficultyScale = u.InclineStrength;
             Incline.MaxInclinePercent = u.MaxInclinePercent;
-            if (Session != null) Session.WeightKg = WeightKg;
+            Zones = u.Zones;
+            if (Session != null)
+            {
+                Session.WeightKg = WeightKg;
+                Session.Zones = Zones;
+            }
         }
 
-        /// <summary>Heart rate at or above this share of the maximum counts as high.</summary>
-        public const double HighHeartShare = 0.9;
         const float HighHeartAfterSeconds = 10f;
         float highHeartFor;
 
-        /// <summary>True once the heart rate has stayed at 90 % of maximum or more for ten seconds.</summary>
+        /// <summary>True once the heart rate has stayed in zone 5 (90 % of maximum, or the hiker's own zone 5) for ten seconds.</summary>
         public bool HeartRateHigh { get { return highHeartFor >= HighHeartAfterSeconds; } }
 
         public void SetMaxHeartRate(int bpm)
@@ -201,7 +264,7 @@ namespace Treadmill.App
             }
             Route = RouteLibrary.ById(id);
             PlayerPrefs.SetString("route", Route.Id);
-            Session = new WorkoutSession(Route) { WeightKg = WeightKg };
+            Session = NewSession();
             world = new TrailWorld(Route);
             if (rig == null) rig = new CameraRig(world.Geometry);
             else rig.Retarget(world.Geometry);
@@ -266,7 +329,7 @@ namespace Treadmill.App
 
         public void StartHike()
         {
-            Session = new WorkoutSession(Route) { WeightKg = WeightKg };
+            Session = NewSession();
             Incline.Resume();
             HikeUsedStrap = false;
             LastSaved = null;
@@ -296,7 +359,7 @@ namespace Treadmill.App
 
         public void BackToMenu()
         {
-            Session = new WorkoutSession(Route) { WeightKg = WeightKg };
+            Session = NewSession();
             Screen = AppScreen.Menu;
         }
 
@@ -345,7 +408,7 @@ namespace Treadmill.App
             Heart.Tick(dt);
             int treadmillHeart = Treadmill != null && Treadmill.IsReady && Treadmill.SecondsSinceData < 5 ? Treadmill.HeartRateBpm : 0;
             HeartRateBpm = Heart.Best(treadmillHeart);
-            if (HeartRateBpm > 0 && HeartRateBpm >= MaxHeartRate * HighHeartShare) highHeartFor += dt;
+            if (HeartRateBpm > 0 && HeartRateBpm >= Zones.StartOf(5)) highHeartFor += dt;
             else highHeartFor = 0;
 
             double routeGrade = 0;

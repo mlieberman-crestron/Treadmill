@@ -141,3 +141,72 @@ namespace Treadmill.Core.Tests
         }
     }
 }
+
+namespace Treadmill.Core.Tests
+{
+    public class HistoryTests
+    {
+        [Test]
+        public void ZonesFromMax_MatchThePercentages()
+        {
+            HeartZoneSet z = HeartZoneSet.FromMax(180);
+            Assert.That(z.Starts, Is.EqualTo(new[] { 90, 108, 126, 144, 162 }));
+            for (int bpm = 60; bpm < 200; bpm++) Assert.That(z.ZoneFor(bpm), Is.EqualTo(HeartRateZones.ZoneFor(bpm, 180)), "bpm " + bpm);
+            Assert.That(z.RangeText(2), Is.EqualTo("108–125"));
+            Assert.That(z.RangeText(5), Is.EqualTo("162+"));
+        }
+
+        [Test]
+        public void AdjustZone_StaysBetweenNeighbours()
+        {
+            int[] s = HeartZoneSet.FromMax(180).Starts;
+            int[] up = HeartZoneSet.Adjust(s, 2, 100);
+            Assert.That(up[1], Is.EqualTo(125));
+            int[] down = HeartZoneSet.Adjust(s, 1, -100);
+            Assert.That(down[0], Is.EqualTo(HeartZoneSet.LowestBpm));
+            Assert.That(HeartZoneSet.Valid(up) && HeartZoneSet.Valid(down), Is.True);
+        }
+
+        [Test]
+        public void CustomZones_DriveTheSession()
+        {
+            var p = new UserProfile { MaxHeartRate = 180, CustomZones = true, ZoneStartBpm = new[] { 100, 120, 135, 150, 165 } };
+            p.Sanitize();
+            Assert.That(p.CustomZones, Is.True);
+            Assert.That(p.Zones.ZoneFor(130), Is.EqualTo(2));
+
+            var s = new WorkoutSession(RouteLibrary.EagleRidge()) { Zones = p.Zones };
+            s.Update(60, 5, 0, -1, 130, 180);
+            Assert.That(s.ZoneSeconds[2], Is.EqualTo(60).Within(1e-9));
+
+            var broken = new UserProfile { CustomZones = true, ZoneStartBpm = new[] { 150, 120 } };
+            broken.Sanitize();
+            Assert.That(broken.CustomZones, Is.False);
+            Assert.That(HeartZoneSet.Valid(broken.ZoneStartBpm), Is.True);
+        }
+
+        [Test]
+        public void Trace_AveragesStepsAndHalvesOnLongHikes()
+        {
+            var s = new WorkoutSession(RouteLibrary.EagleRidge());
+            for (int i = 0; i < 10; i++) s.Update(1, 4, 5, -1, 120);
+            for (int i = 0; i < 10; i++) s.Update(1, 6, 5, -1, 0);
+            Assert.That(s.TraceSpeedKmh.Count, Is.EqualTo(2));
+            Assert.That(s.TraceSpeedKmh[0], Is.EqualTo(4).Within(1e-4));
+            Assert.That(s.TraceHeartRate[0], Is.EqualTo(120).Within(1e-4));
+            Assert.That(s.TraceHeartRate[1], Is.EqualTo(0));
+            Assert.That(s.TraceClimbedM[1], Is.EqualTo((float)s.ClimbedM).Within(1e-3));
+
+            var slow = new WorkoutSession(RouteLibrary.EagleRidge());
+            for (int i = 0; i < 4 * 3600; i++) slow.Update(1, 0.5, 0, -1, 100);
+            Assert.That(slow.TraceSpeedKmh.Count, Is.LessThanOrEqualTo(WorkoutSession.MaxTraceSamples));
+            Assert.That(slow.TraceStepS, Is.EqualTo(20));
+            Assert.That(slow.TraceSpeedKmh.Count * slow.TraceStepS, Is.EqualTo(4 * 3600).Within(slow.TraceStepS));
+            Assert.That(slow.TraceSpeedKmh[5], Is.EqualTo(0.5).Within(1e-4));
+
+            HikeRecord r = HikeRecord.From(slow, DateTime.Now, 3, 1);
+            Assert.That(r.HasTrace, Is.True);
+            Assert.That(r.TraceClimbedM.Length, Is.EqualTo(r.TraceSpeedKmh.Length));
+        }
+    }
+}
