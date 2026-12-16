@@ -226,7 +226,7 @@ namespace Treadmill.App.World
                 Vector3 d1 = new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1)) * radius;
                 float h0 = peaks[i], h1 = peaks[i + 1];
                 // The cliffs are cut into flutes by the rain: each face of a flute is lit or in shade.
-                float lit0 = i % 2 == 0 ? 1.06f : 0.9f;
+                float lit0 = i % 2 == 0 ? 1.03f : 0.94f;
                 Color32 t0 = top * lit0, t1 = top * lit0, f0 = foot * lit0, f1 = foot * lit0;
                 m.TriColors(d0 + Vector3.up * Floor, d1 + Vector3.up * Floor, d1 + Vector3.up * h1, f0, f1, t1);
                 m.TriColors(d0 + Vector3.up * Floor, d1 + Vector3.up * h1, d0 + Vector3.up * h0, f0, t1, t0);

@@ -17,7 +17,7 @@ namespace Treadmill.App.World
         static readonly Color32 JungleYellow = new Color32(124, 148, 62, 255);
         static readonly Color32 Basalt = new Color32(60, 54, 52, 255);
         static readonly Color32 BasaltWarm = new Color32(92, 68, 56, 255);
-        static readonly Color32 SandGold = new Color32(196, 176, 128, 255);
+        static readonly Color32 SandGold = new Color32(172, 154, 112, 255);
         static readonly Color32 SandWet = new Color32(150, 132, 98, 255);
         static readonly Color32 Foam = new Color32(214, 224, 224, 255);
         static readonly Color32 SeaBed = new Color32(64, 120, 122, 255);
@@ -143,7 +143,7 @@ namespace Treadmill.App.World
 
             // Thick beside the path where it is seen close up, thinner far off (every tree costs the iPad something).
             bool far = here.PathDistance > 32;
-            float treeChance = (far ? 0.045f : 0.15f) * (1f - glade * 0.7f);
+            float treeChance = (far ? 0.035f : 0.15f) * (1f - glade * 0.7f);
             if (seaward) treeChance *= 0.3f;
             if (fields) treeChance = here.PathDistance > 16 ? 0.012f : 0.004f;
             if (beach) treeChance = above > 2.2f ? 0.05f : 0f;
@@ -211,7 +211,7 @@ namespace Treadmill.App.World
                 if (fields)
                 {
                     // Taro: rows of heart-shaped leaves standing in the wet beds.
-                    for (int t = 0; t < 5; t++)
+                    for (int t = 0; t < (here.PathDistance < 10 ? 4 : 2); t++)
                     {
                         TerrainPoint p;
                         Vector3 at = Spot(rng, i, j, out p);
@@ -220,14 +220,14 @@ namespace Treadmill.App.World
                     }
                     return;
                 }
-                int tufts = here.PathDistance < 9 ? 4 : 2;
+                int tufts = here.PathDistance < 9 ? 4 : 1;
                 for (int t = 0; t < tufts; t++)
                 {
                     TerrainPoint p;
                     Vector3 at = Spot(rng, i, j, out p);
                     if (p.PathDistance < 1.75 || p.Wet || p.StreamDistance < 1.6) continue;
                     Color32 blade = MeshBuilder.Shade(MeshBuilder.Mix(JungleLight, Jungle, (float)rng.NextDouble() * 0.6f), 0.9f + (float)rng.NextDouble() * 0.3f);
-                    if (rng.NextDouble() < 0.3) Rosette(small, at, 0.45f + (float)rng.NextDouble() * 0.3f, 7, 0.55f, blade, rng);
+                    if (rng.NextDouble() < 0.18) Rosette(small, at, 0.45f + (float)rng.NextDouble() * 0.3f, 5, 0.55f, blade, rng);
                     else AddTuft(small, at, rng, blade, 1.5f);
                 }
                 float drift = (float)TerrainNoise.Unit(cx * 0.045 + 1200, cz * 0.045 + 1200);
