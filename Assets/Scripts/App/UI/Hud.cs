@@ -102,7 +102,9 @@ namespace Treadmill.App.UI
             Color arrow = new Color(0.3f, 0.34f, 0.4f);
             if (Button(new Rect(x + 24, y + 30, 64, 64), "<", arrow, 40)) app.StepRoute(-1);
             if (Button(new Rect(x + w - 88, y + 30, 64, 64), ">", arrow, 40)) app.StepRoute(1);
-            Text(new Rect(x + 90, y + 22, w - 180, 66), app.LoadingRoute ? "Building trail…" : r.Name, 52, Color.white, TextAnchor.MiddleCenter, true);
+            // Long names shrink to fit between the arrows instead of running under them.
+            string title = app.LoadingRoute ? "Building trail…" : r.Name;
+            Text(new Rect(x + 96, y + 22, w - 192, 66), title, FitSize(title, 52, 30, w - 200, true), Color.white, TextAnchor.MiddleCenter, true);
             int at = System.Array.IndexOf(RouteLibrary.Ids, r.Id);
             Text(new Rect(x, y + 88, w, 28), r.Place + "   ·   trail " + (at + 1) + " of " + RouteLibrary.Ids.Length, 20, Muted, TextAnchor.MiddleCenter, false);
             string facts = Units.Distance(r.LengthM, app.Imperial) + " " + Units.DistanceUnit(app.Imperial) + "   ·   "
@@ -325,7 +327,7 @@ namespace Treadmill.App.UI
                 StartRename();
             }
             py += 52;
-            if (Button(new Rect(x + 16, py, w - 32, 48), "My hikes, graphs & zones", new Color(0.2f, 0.45f, 0.7f), 21)) ShowHistory(null);
+            if (Button(new Rect(x + 16, py, w - 32, 48), "My hikes, graphs & zones", new Color(0.2f, 0.45f, 0.7f), FitButtonSize("My hikes, graphs & zones", 21, 15, w - 48))) ShowHistory(null);
             py += 62;
 
             DrawPersonStats(x + 20, py, w - 40, top + h - 10);
@@ -1158,6 +1160,30 @@ namespace Treadmill.App.UI
             label.wordWrap = true;
             Text(r, s, size, c, anchor, bold);
             label.wordWrap = false;
+        }
+
+        /// <summary>Largest font size, from <paramref name="max"/> down to <paramref name="min"/>, at which the text fits the width.</summary>
+        int FitSize(string s, int max, int min, float width, bool bold)
+        {
+            label.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+            int size = max;
+            for (; size > min; size -= 2)
+            {
+                label.fontSize = size;
+                if (label.CalcSize(new GUIContent(s)).x <= width) break;
+            }
+            return size;
+        }
+
+        int FitButtonSize(string s, int max, int min, float width)
+        {
+            int size = max;
+            for (; size > min; size--)
+            {
+                button.fontSize = size;
+                if (button.CalcSize(new GUIContent(s)).x <= width) break;
+            }
+            return size;
         }
 
         bool Button(Rect r, string s, Color c, int size)
