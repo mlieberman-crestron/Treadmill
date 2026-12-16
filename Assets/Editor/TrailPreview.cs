@@ -16,6 +16,79 @@ namespace Treadmill.EditorTools
     {
         const int Width = 960, Height = 720;
 
+        /// <summary>Pictures of the Kalalau coast trail.</summary>
+        [MenuItem("Treadmill/Render Kalalau preview")]
+        public static void RenderKalalau()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            RouteProfile route = RouteLibrary.Kalalau();
+            var world = new TrailWorld(route);
+            Debug.Log("[preview] Kalalau world built in " + watch.ElapsedMilliseconds + " ms");
+            long vertices = 0;
+            foreach (MeshFilter f in Resources.FindObjectsOfTypeAll<MeshFilter>())
+            {
+                if (f.sharedMesh != null) vertices += f.sharedMesh.vertexCount;
+            }
+            Debug.Log("[preview] Kalalau " + (vertices / 3) + " triangles");
+
+            RouteGeometry geo = world.Geometry;
+            var rig = new CameraRig(geo);
+            Directory.CreateDirectory("preview");
+            // The boardwalk, the first climb, the gulches, the high point, the cliffs, the valley, the stream, the beach.
+            float[] stops = { 5, 300, 640, 900, 1150, 1400, 1435, 1700, 1800, 1960, 2200, 2400, 2700, 3000, 3400, 3700, 3745, 3800, 3880, 3905 };
+            for (int i = 0; i < stops.Length; i++)
+            {
+                rig.Snap();
+                rig.Update(stops[i], 0, 0);
+                world.FollowCamera(rig.Position);
+                world.Tick(stops[i], true, true);
+                Shoot(rig.Camera, "kalalau_" + i.ToString("00") + "_at_" + Mathf.RoundToInt(stops[i]) + "m");
+            }
+            // Looking out to sea and back up at the cliffs from the traverse.
+            foreach (float d in new[] { 1150f, 2300f })
+            {
+                rig.Snap();
+                rig.Update(d, 0, 0);
+                Transform t = rig.Camera.transform;
+                Vector3 right = geo.RightAt(d), fwd = geo.ForwardAt(d);
+                t.rotation = Quaternion.LookRotation((right + fwd * 0.6f).normalized + Vector3.down * 0.25f, Vector3.up);
+                world.FollowCamera(t.position);
+                Shoot(rig.Camera, "kalalau_sea_view_at_" + Mathf.RoundToInt(d) + "m");
+                t.rotation = Quaternion.LookRotation((-right + fwd * 0.6f).normalized + Vector3.up * 0.2f, Vector3.up);
+                Shoot(rig.Camera, "kalalau_cliff_view_at_" + Mathf.RoundToInt(d) + "m");
+            }
+            // Animals of the coast, posed beside the path.
+            const float At = 1000;
+            rig.Snap();
+            rig.Update(At, 0, 0);
+            world.FollowCamera(rig.Position);
+            var rng = new System.Random(3);
+            Figures.AnimalKind[] kinds = { Figures.AnimalKind.Goat, Figures.AnimalKind.Chicken, Figures.AnimalKind.Chicken, Figures.AnimalKind.Goat };
+            float[] ahead = { 9f, 4.5f, 5.5f, 13f };
+            float[] aside = { -2.6f, 1.0f, -0.9f, 2.4f };
+            for (int k = 0; k < kinds.Length; k++)
+            {
+                Figures.AnimalModel a = Figures.Animal(world.Root, world.Lit, kinds[k], rng);
+                a.Root.position = geo.GroundAt(At + ahead[k], aside[k]);
+                a.Root.rotation = Quaternion.LookRotation(-geo.RightAt(At + ahead[k]) * Mathf.Sign(aside[k]), Vector3.up);
+            }
+            Shoot(rig.Camera, "kalalau_goats_and_chickens");
+
+            Aerial(world, rig, geo, 1150, 260, "kalalau_air_first_climb");
+            Aerial(world, rig, geo, 2300, 300, "kalalau_air_sea_cliffs");
+            Aerial(world, rig, geo, 3800, 170, "kalalau_air_beach");
+            Aerial(world, rig, geo, 300, 150, "kalalau_air_taro_fields");
+            Debug.Log("[preview] Kalalau done");
+        }
+
+        /// <summary>Kalalau first (the new trail), then the mountain.</summary>
+        public static void RenderAll()
+        {
+            RenderKalalau();
+            Render();
+        }
+
         [MenuItem("Treadmill/Render trail preview")]
         public static void Render()
         {

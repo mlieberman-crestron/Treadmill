@@ -31,6 +31,7 @@ namespace Treadmill.App.UI
         AppController app;
         Texture2D white;
         Texture2D profile;
+        RouteProfile profileOf;
         GUIStyle label;
         GUIStyle button;
         float width;
@@ -56,7 +57,12 @@ namespace Treadmill.App.UI
                 button = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
                 button.normal.textColor = Color.white;
             }
-            if (profile == null) profile = BuildProfileTexture(app.Route, 512, 96);
+            if (profile == null || profileOf != app.Route)
+            {
+                if (profile != null) Destroy(profile);
+                profile = BuildProfileTexture(app.Route, 512, 96);
+                profileOf = app.Route;
+            }
         }
 
         void OnGUI()
@@ -84,13 +90,21 @@ namespace Treadmill.App.UI
         {
             float w = 700, h = 946, x = (width - w) / 2, y = (CanvasHeight - h) / 2;
             Box(new Rect(x, y, w, h), PanelStrong);
-            Text(new Rect(x, y + 34, w, 70), app.Route.Name, 56, Color.white, TextAnchor.MiddleCenter, true);
             RouteProfile r = app.Route;
+            // Trail picker: the arrows step through the trails; the world behind the menu changes to match.
+            Color arrow = new Color(0.3f, 0.34f, 0.4f);
+            if (Button(new Rect(x + 24, y + 30, 64, 64), "<", arrow, 40)) app.StepRoute(-1);
+            if (Button(new Rect(x + w - 88, y + 30, 64, 64), ">", arrow, 40)) app.StepRoute(1);
+            Text(new Rect(x + 90, y + 22, w - 180, 66), app.LoadingRoute ? "Building trail…" : r.Name, 52, Color.white, TextAnchor.MiddleCenter, true);
+            int at = System.Array.IndexOf(RouteLibrary.Ids, r.Id);
+            Text(new Rect(x, y + 88, w, 28), r.Place + "   ·   trail " + (at + 1) + " of " + RouteLibrary.Ids.Length, 20, Muted, TextAnchor.MiddleCenter, false);
             string facts = Units.Distance(r.LengthM, app.Imperial) + " " + Units.DistanceUnit(app.Imperial) + "   ·   "
-                + Units.Height(r.TotalAscentM, app.Imperial) + " " + Units.HeightUnit(app.Imperial) + " of climbing   ·   up to 14% grade";
-            Text(new Rect(x, y + 108, w, 36), facts, 24, Muted, TextAnchor.MiddleCenter, false);
+                + Units.Height(r.TotalAscentM, app.Imperial) + " " + Units.HeightUnit(app.Imperial) + " of climbing   ·   up to "
+                + Mathf.RoundToInt(Mathf.Min(15f, (float)r.MaxGradePercent)) + "% grade";
+            Text(new Rect(x, y + 118, w, 36), facts, 24, Muted, TextAnchor.MiddleCenter, false);
             GUI.color = Color.white;
-            GUI.DrawTexture(new Rect(x + 60, y + 160, w - 120, 96), profile);
+            GUI.DrawTexture(new Rect(x + 60, y + 164, w - 120, 92), profile);
+            if (r.Credit.Length > 0) Text(new Rect(x, y + h + 6, w, 26), r.Credit, 17, Muted, TextAnchor.MiddleCenter, false);
 
             float cy = y + 290;
             FtmsTreadmill t = app.Treadmill;
@@ -233,7 +247,7 @@ namespace Treadmill.App.UI
             // top left: where you are
             Box(new Rect(24, 24, 340, 190), Panel);
             Text(new Rect(42, 30, 304, 38), s.Segment.Name, 26, Color.white, TextAnchor.MiddleLeft, true);
-            Text(new Rect(42, 66, 304, 26), Units.Distance(s.RemainingM, imp) + " " + Units.DistanceUnit(imp) + " to the summit", 20, Muted, TextAnchor.MiddleLeft, false);
+            Text(new Rect(42, 66, 304, 26), Units.Distance(s.RemainingM, imp) + " " + Units.DistanceUnit(imp) + " to the " + app.Route.EndName, 20, Muted, TextAnchor.MiddleLeft, false);
             Text(new Rect(42, 90, 304, 26), "Elevation " + Units.Height(s.TrailElevationM, imp) + " " + Units.HeightUnit(imp), 20, Muted, TextAnchor.MiddleLeft, false);
             Rect chart = new Rect(42, 124, 304, 76);
             GUI.color = Color.white;
@@ -402,7 +416,7 @@ namespace Treadmill.App.UI
             bool imp = app.Imperial;
             float w = Mathf.Min(1180, width - 48), h = 880, x = (width - w) / 2, y = (CanvasHeight - h) / 2;
             Box(new Rect(x, y, w, h), PanelStrong);
-            Text(new Rect(x, y + 22, w, 64), s.Finished ? "Summit reached" : "Hike ended", 50, s.Finished ? Good : Color.white, TextAnchor.MiddleCenter, true);
+            Text(new Rect(x, y + 22, w, 64), s.Finished ? app.Route.FinishTitle : "Hike ended", 50, s.Finished ? Good : Color.white, TextAnchor.MiddleCenter, true);
             Text(new Rect(x, y + 84, w, 30), app.Route.Name + "  ·  " + Mathf.RoundToInt((float)s.Progress * 100) + "% of the route", 22, Muted, TextAnchor.MiddleCenter, false);
 
             string speedUnit = " " + Units.SpeedUnit(imp), heightUnit = " " + Units.HeightUnit(imp);
@@ -599,11 +613,11 @@ namespace Treadmill.App.UI
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
             var px = new Color32[w * h];
             Color32 clear = new Color32(255, 255, 255, 22);
-            float max = (float)route.TotalAscentM;
+            float max = Mathf.Max(1f, (float)route.MaxGainM);
             for (int x = 0; x < w; x++)
             {
                 float d = (float)route.LengthM * x / (w - 1);
-                float e = (float)route.ElevationGainAt(d) / max;
+                float e = Mathf.Clamp01((float)route.ElevationGainAt(d) / max);
                 int top = Mathf.RoundToInt(4 + e * (h - 10));
                 float g = Mathf.Clamp01((float)route.GradePercentAt(d) / 14f);
                 // flat stretches green, steep ones orange-red

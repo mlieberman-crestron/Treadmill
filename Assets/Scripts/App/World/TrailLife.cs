@@ -71,7 +71,10 @@ namespace Treadmill.App.World
             this.lit = lit;
             root = new GameObject("Trail life").transform;
             root.SetParent(parent, false);
-            hawk = Figures.Bird(root, lit, 1.5f, new Color32(96, 70, 50, 255), new Color32(120, 92, 66, 255));
+            // Over the mountain a hawk circles; over the sea cliffs it is a white tropicbird.
+            hawk = geo.Coast
+                ? Figures.Bird(root, lit, 1.1f, new Color32(246, 246, 240, 255), new Color32(232, 234, 230, 255))
+                : Figures.Bird(root, lit, 1.5f, new Color32(96, 70, 50, 255), new Color32(120, 92, 66, 255));
             hawk.Root.name = "Hawk";
             Reset();
         }
@@ -274,12 +277,16 @@ namespace Treadmill.App.World
             Figures.AnimalKind kind = alt > 0.7f
                 ? (pick < 0.55 ? Figures.AnimalKind.Rabbit : pick < 0.85 ? Figures.AnimalKind.Fox : Figures.AnimalKind.Deer)
                 : (pick < 0.32 ? Figures.AnimalKind.Deer : pick < 0.55 ? Figures.AnimalKind.Squirrel : pick < 0.8 ? Figures.AnimalKind.Rabbit : Figures.AnimalKind.Fox);
+            // On the Hawaiian coast: wild chickens underfoot and goats on the cliffs.
+            if (geo.Coast) kind = pick < 0.6 ? Figures.AnimalKind.Chicken : Figures.AnimalKind.Goat;
 
             float lead, reach, speed, hop;
             switch (kind)
             {
                 case Figures.AnimalKind.Deer: lead = Range(28f, 45f); reach = 28f; speed = 7.5f; hop = 0.35f; break;
                 case Figures.AnimalKind.Fox: lead = Range(18f, 30f); reach = 22f; speed = 5.2f; hop = 0.08f; break;
+                case Figures.AnimalKind.Goat: lead = Range(24f, 38f); reach = 20f; speed = 5.5f; hop = 0.25f; break;
+                case Figures.AnimalKind.Chicken: lead = Range(7f, 12f); reach = 8f; speed = 2.6f; hop = 0.05f; break;
                 case Figures.AnimalKind.Rabbit: lead = Range(9f, 16f); reach = 14f; speed = 4.2f; hop = 0.22f; break;
                 default: lead = Range(6f, 11f); reach = 10f; speed = 3.2f; hop = 0.07f; break;
             }
@@ -290,7 +297,7 @@ namespace Treadmill.App.World
             float side = rng.NextDouble() < 0.5 ? -1f : 1f;
             Vector3 centre = geo.PointAt(d), right = geo.RightAt(d), fwd = geo.ForwardAt(d);
 
-            if (kind == Figures.AnimalKind.Deer && rng.NextDouble() < 0.5)
+            if ((kind == Figures.AnimalKind.Deer || kind == Figures.AnimalKind.Goat) && rng.NextDouble() < 0.5)
             {
                 // A deer grazing beside the trail: it looks up as you come near, then bounds away.
                 a.Grazing = true;

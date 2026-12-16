@@ -10,6 +10,10 @@ name: Trail preview
 
 on:
   workflow_dispatch:
+    inputs:
+      method:
+        description: 'RenderKalalau (coast trail), Render (mountain) or RenderAll'
+        default: RenderKalalau
   push:
     branches: ['claude/**']
 
@@ -50,7 +54,7 @@ jobs:
         with:
           targetPlatform: iOS
           buildName: preview
-          buildMethod: Treadmill.EditorTools.TrailPreview.Render
+          buildMethod: Treadmill.EditorTools.TrailPreview.${{ inputs.method || 'RenderKalalau' }}
           versioning: None
           allowDirtyBuild: true
           enableGpu: true

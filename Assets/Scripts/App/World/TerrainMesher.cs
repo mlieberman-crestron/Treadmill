@@ -8,7 +8,7 @@ namespace Treadmill.App.World
     /// and the streams, coarse farther out), the dirt path laid on top of it, and
     /// the trees and rocks.
     /// </summary>
-    public sealed class TerrainMesher
+    public sealed partial class TerrainMesher
     {
         /// <summary>How far from the path the land is built.</summary>
         const float Extent = 90f;
@@ -218,6 +218,7 @@ namespace Treadmill.App.World
 
         Color32 LandColor(Vector3 a, Vector3 b, Vector3 c, TerrainPoint pa, TerrainPoint pb, TerrainPoint pc)
         {
+            if (geo.Coast) return CoastColor(a, b, c, pa, pb, pc);
             Vector3 mid = (a + b + c) / 3f;
             int hx = Mathf.FloorToInt(mid.x * 4f), hz = Mathf.FloorToInt(mid.z * 4f);
             float jitter = 0.92f + (float)TerrainNoise.Hash(hx, hz, 1) * 0.16f;
@@ -274,18 +275,23 @@ namespace Treadmill.App.World
                     chunkStart = d;
                 }
                 // The footbridges carry the path across the streams.
-                if (!geo.OnBridge(d + Step * 0.5f))
+                if (geo.OnBoardwalk(d + Step * 0.5f))
+                {
+                    AddBoardwalk(m, d, Step);
+                }
+                else if (!geo.OnBridge(d + Step * 0.5f))
                 {
                     Vector3 p0 = geo.PointAt(d) + Vector3.up * Lift, p1 = geo.PointAt(d + Step) + Vector3.up * Lift;
                     Vector3 r0 = geo.RightAt(d) * RouteGeometry.PathHalfWidth, r1 = geo.RightAt(d + Step) * RouteGeometry.PathHalfWidth;
                     int key = Mathf.RoundToInt(d);
-                    Color32 left = MeshBuilder.Shade(Dirt, 0.93f + (float)TerrainNoise.Hash(key, 0, 7) * 0.14f);
-                    Color32 right = MeshBuilder.Shade(Dirt, 0.93f + (float)TerrainNoise.Hash(key, 1, 7) * 0.14f);
+                    Color32 dirt = geo.Coast ? RedDirt : Dirt;
+                    Color32 left = MeshBuilder.Shade(dirt, 0.93f + (float)TerrainNoise.Hash(key, 0, 7) * 0.14f);
+                    Color32 right = MeshBuilder.Shade(dirt, 0.93f + (float)TerrainNoise.Hash(key, 1, 7) * 0.14f);
                     m.Quad(p0 - r0, p1 - r1, p1, p0, left, Vector3.up);
                     m.Quad(p0, p1, p1 + r1, p0 + r0, right, Vector3.up);
                     // A short soft edge down into the ground on each side.
                     Vector3 drop = Vector3.down * (Lift + 0.12f);
-                    Color32 edge = MeshBuilder.Shade(Shoulder, 0.95f);
+                    Color32 edge = MeshBuilder.Shade(geo.Coast ? RedShoulder : Shoulder, 0.95f);
                     m.Quad(p0 - r0, p1 - r1, p1 - r1 * 1.3f + drop, p0 - r0 * 1.3f + drop, edge, Vector3.up);
                     m.Quad(p0 + r0, p1 + r1, p1 + r1 * 1.3f + drop, p0 + r0 * 1.3f + drop, edge, Vector3.up);
                 }
@@ -302,6 +308,11 @@ namespace Treadmill.App.World
 
         void Scatter(MeshBuilder m, MeshBuilder small, int i, int j)
         {
+            if (geo.Coast)
+            {
+                ScatterCoast(m, small, i, j);
+                return;
+            }
             var rng = new System.Random(i * 73856093 ^ j * 19349663);
             TerrainPoint here = corner[i, j];
             float alt = geo.Altitude((float)here.NearestRouteM);

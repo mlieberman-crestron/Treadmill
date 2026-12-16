@@ -97,6 +97,22 @@ namespace Treadmill.App.World
             RenderSettings.fogEndDistance = 950f;
             RenderSettings.ambientMode = AmbientMode.Flat;
             RenderSettings.ambientLight = new Color(0.42f, 0.47f, 0.56f);
+            if (geo.Coast)
+            {
+                // Tropical light: a higher, whiter sun, brighter shade, and clear air a long way down the coast.
+                sun.color = new Color(1f, 0.96f, 0.86f);
+                sun.intensity = 1.05f;
+                sun.transform.rotation = Quaternion.Euler(52f, 150f, 0f);
+                RenderSettings.fogStartDistance = 220f;
+                RenderSettings.fogEndDistance = 1800f;
+                RenderSettings.ambientLight = new Color(0.5f, 0.55f, 0.6f);
+            }
+        }
+
+        /// <summary>Removes the whole world, ready for another route to be built.</summary>
+        public void Dispose()
+        {
+            Object.Destroy(root.gameObject);
         }
 
         void BuildMarkers()
@@ -120,14 +136,15 @@ namespace Treadmill.App.World
             // Summit: a cairn and a tall red flag at the end of the route.
             float end = (float)geo.Route.LengthM;
             Vector3 top = geo.GroundAt(end + 5f, 0f);
-            for (int i = 0; i < 9; i++)
+            // A summit gets a cairn; a beach just gets the flag in the sand.
+            for (int i = 0; i < 9 && !geo.Coast; i++)
             {
                 float a = i * 2.4f;
                 float ring = i < 5 ? 0.8f : i < 8 ? 0.4f : 0f;
                 float y = i < 5 ? 0.3f : i < 8 ? 0.85f : 1.35f;
                 m.Rock(top + new Vector3(Mathf.Cos(a) * ring, y, Mathf.Sin(a) * ring), 0.55f, RockGrey, rng);
             }
-            AddFlag(m, top + Vector3.up * 1.2f, geo.RightAt(end), 5.5f, post, new Color32(226, 60, 52, 255));
+            AddFlag(m, top + Vector3.up * (geo.Coast ? 0f : 1.2f), geo.RightAt(end), 5.5f, post, new Color32(226, 60, 52, 255));
             m.ToGameObject("Markers", root, lit);
         }
 
@@ -164,8 +181,58 @@ namespace Treadmill.App.World
             dome.ToGameObject("Sky", backdrop, sky, false);
 
             BuildClouds();
+            if (geo.Coast)
+            {
+                // The pali: green fluted cliffs standing inland, running down into the sea up and down the coast.
+                BuildPali("Far pali", 2700f, 520f, 1150f, 5.7f, new Color(0.36f, 0.52f, 0.5f), 0.55f, (int)RenderQueue.Background + 10);
+                BuildPali("Near pali", 1500f, 260f, 640f, 31.4f, new Color(0.2f, 0.44f, 0.27f), 0.22f, (int)RenderQueue.Background + 20);
+                return;
+            }
             BuildRidge("Far range", 2500f, 240f, 620f, 11.3f, new Color(0.62f, 0.72f, 0.84f), 0.5f, (int)RenderQueue.Background + 10);
             BuildRidge("Near range", 1700f, 120f, 380f, 47.9f, new Color(0.45f, 0.56f, 0.66f), 0.72f, (int)RenderQueue.Background + 20);
+        }
+
+        /// <summary>
+        /// A wall of sea cliffs around the inland side of the sky: tall behind the trail,
+        /// dropping to nothing out to sea, so along the coast it reads as headland after headland.
+        /// </summary>
+        void BuildPali(string name, float radius, float minHeight, float maxHeight, float seed, Color green, float haze, int queue)
+        {
+            var m = new MeshBuilder();
+            const int N = 240;
+            float bearing = (float)geo.Route.Map.OceanBearingDeg * Mathf.Deg2Rad;
+            Vector3 toSea = new Vector3(Mathf.Sin(bearing), 0, Mathf.Cos(bearing));
+            Color top = Color.Lerp(green, HorizonColor, haze);
+            Color foot = Color.Lerp(Color.Lerp(green, new Color(0.1f, 0.2f, 0.16f), 0.45f), HorizonColor, haze + 0.12f);
+            var peaks = new float[N + 1];
+            var inland = new float[N + 1];
+            for (int i = 0; i <= N; i++)
+            {
+                int k = i % N;
+                float a = Mathf.PI * 2f * k / N;
+                Vector3 d = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+                inland[i] = Mathf.Clamp01((0.22f - Vector3.Dot(d, toSea)) / 0.55f);
+                float n = Mathf.PerlinNoise(k * 0.09f + seed, seed) * 0.6f + Mathf.PerlinNoise(k * 0.37f + seed, seed + 9f) * 0.4f;
+                // Sharp fins between deep flutes, the way rain cuts these cliffs.
+                float fin = (k % 4 == 0 ? 1f : k % 2 == 0 ? 0.9f : 0.8f);
+                peaks[i] = Mathf.Lerp(minHeight, maxHeight, Mathf.Clamp01(n * 1.3f - 0.1f)) * fin * Mathf.SmoothStep(0f, 1f, inland[i]);
+            }
+            const float Floor = -400f;
+            for (int i = 0; i < N; i++)
+            {
+                if (inland[i] <= 0 && inland[i + 1] <= 0) continue;
+                float a0 = Mathf.PI * 2f * i / N, a1 = Mathf.PI * 2f * (i + 1) / N;
+                Vector3 d0 = new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0)) * radius;
+                Vector3 d1 = new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1)) * radius;
+                float h0 = peaks[i], h1 = peaks[i + 1];
+                // Each face of a flute is lit or in shade.
+                float lit0 = i % 2 == 0 ? 1.08f : 0.82f;
+                Color32 t0 = top * lit0, t1 = top * lit0, f0 = foot * lit0, f1 = foot * lit0;
+                m.TriColors(d0 + Vector3.up * Floor, d1 + Vector3.up * Floor, d1 + Vector3.up * h1, f0, f1, t1);
+                m.TriColors(d0 + Vector3.up * Floor, d1 + Vector3.up * h1, d0 + Vector3.up * h0, f0, t1, t0);
+            }
+            var mat = new Material(mountains) { renderQueue = queue };
+            m.ToGameObject(name, backdrop, mat, false);
         }
 
         /// <summary>Fair-weather clouds: clusters of flat-bottomed puffs far off, turning slowly around the sky.</summary>

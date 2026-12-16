@@ -94,6 +94,42 @@ namespace Treadmill.App
         TrailLife life;
         CameraRig rig;
         double clock;
+        string pendingRoute;
+        int pendingFrames;
+
+        /// <summary>True while another route's world is about to be built (it takes a moment).</summary>
+        public bool LoadingRoute { get { return pendingRoute != null; } }
+
+        /// <summary>Menu only: moves to the next (+1) or previous (-1) route in the library.</summary>
+        public void StepRoute(int step)
+        {
+            if (Screen != AppScreen.Menu || pendingRoute != null) return;
+            string[] ids = RouteLibrary.Ids;
+            int at = System.Array.IndexOf(ids, Route.Id);
+            pendingRoute = ids[((at < 0 ? 0 : at) + step + ids.Length) % ids.Length];
+            pendingFrames = 0;
+        }
+
+        void LoadRoute(string id)
+        {
+            if (world != null)
+            {
+                world.Dispose();
+                Sound.Dispose();
+            }
+            Route = RouteLibrary.ById(id);
+            PlayerPrefs.SetString("route", Route.Id);
+            Session = new WorkoutSession(Route) { WeightKg = WeightKg };
+            world = new TrailWorld(Route);
+            if (rig == null) rig = new CameraRig(world.Geometry);
+            else rig.Retarget(world.Geometry);
+            rig.Update(0, 0, 0);
+            world.FollowCamera(rig.Position);
+            life = new TrailLife(world.Geometry, world.Root, world.Lit);
+            Sound = new Ambience(world.Geometry, transform);
+            // The last route's meshes are no longer used by anything.
+            Resources.UnloadUnusedAssets();
+        }
 
         void Awake()
         {
@@ -111,15 +147,8 @@ namespace Treadmill.App
                 Strap.Connect();
             }
 
-            Route = RouteLibrary.EagleRidge();
             Incline = new InclineController();
-            Session = new WorkoutSession(Route) { WeightKg = WeightKg };
-            world = new TrailWorld(Route);
-            rig = new CameraRig(world.Geometry);
-            rig.Update(0, 0, 0);
-            world.FollowCamera(rig.Position);
-            life = new TrailLife(world.Geometry, world.Root, world.Lit);
-            Sound = new Ambience(world.Geometry, transform);
+            LoadRoute(PlayerPrefs.GetString("route", RouteLibrary.Ids[0]));
             gameObject.AddComponent<Hud>().Init(this);
         }
 
@@ -193,6 +222,14 @@ namespace Treadmill.App
         {
             float dt = Time.deltaTime;
             clock += dt;
+
+            // Building a route's world takes a moment: let the menu draw "Building" first, then do it.
+            if (pendingRoute != null && ++pendingFrames >= 2)
+            {
+                string id = pendingRoute;
+                pendingRoute = null;
+                LoadRoute(id);
+            }
 
             double speed = 0, incline = 0;
             if (Treadmill != null)

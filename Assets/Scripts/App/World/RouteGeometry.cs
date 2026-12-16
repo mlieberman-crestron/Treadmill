@@ -26,6 +26,18 @@ namespace Treadmill.App.World
         public RouteProfile Route { get { return route; } }
         public TrailLayout Layout { get { return layout; } }
         public TrailTerrain Terrain { get { return terrain; } }
+        /// <summary>True on a tropical sea-cliff route: different plants, colours, animals and sky.</summary>
+        public bool Coast { get { return route.Theme == RouteTheme.TropicalCoast; } }
+
+        /// <summary>Height of the sea's surface in the world (only meaningful where the terrain has a sea).</summary>
+        public float SeaLevel { get { return (float)terrain.SeaLevel; } }
+
+        /// <summary>True where the path is a wooden boardwalk rather than dirt.</summary>
+        public bool OnBoardwalk(float d)
+        {
+            return route.Map != null && d < route.Map.BoardwalkEndM;
+        }
+
         public float MinDistance { get { return (float)layout.MinDistance; } }
         public float MaxDistance { get { return (float)layout.MaxDistance; } }
 
@@ -68,6 +80,8 @@ namespace Treadmill.App.World
         /// <summary>0 at the trailhead, 1 at the summit: drives treeline and snow.</summary>
         public float Altitude(float d)
         {
+            // A coast trail never leaves the warm low country, however high the cliff.
+            if (Coast) return Mathf.Clamp01(((float)terrain.PathHeight(d) - SeaLevel) / 450f);
             return Mathf.Clamp01(d / (float)route.LengthM);
         }
 
