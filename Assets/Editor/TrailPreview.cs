@@ -36,7 +36,7 @@ namespace Treadmill.EditorTools
             var rig = new CameraRig(geo);
             Directory.CreateDirectory("preview");
             // The boardwalk, the first climb, the gulches, the high point, the cliffs, the valley, the stream, the beach.
-            float[] stops = { 5, 300, 640, 900, 1150, 1400, 1435, 1700, 1800, 1960, 2200, 2400, 2700, 3000, 3400, 3700, 3745, 3800, 3880, 3905 };
+            float[] stops = { 5, 300, 450, 640, 708, 760, 900, 1150, 1400, 1435, 1700, 1800, 1960, 2200, 2400, 2700, 3000, 3400, 3700, 3745, 3800, 3880, 3905 };
             for (int i = 0; i < stops.Length; i++)
             {
                 rig.Snap();
