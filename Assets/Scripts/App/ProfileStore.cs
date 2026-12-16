@@ -14,7 +14,7 @@ namespace Treadmill.App
     public static class ProfileStore
     {
         public const string FirstName = "Mitch";
-        public const string SecondName = "Hiker 2";
+        public const string SecondName = "Ruth";
 
         static string PathOf { get { return Path.Combine(Application.persistentDataPath, "profiles.json"); } }
 
