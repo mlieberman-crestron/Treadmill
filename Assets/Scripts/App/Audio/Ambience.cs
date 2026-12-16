@@ -18,7 +18,10 @@ namespace Treadmill.App.Audio
         readonly AudioClip[] chirps;
         readonly System.Random rng = new System.Random();
         readonly GameObject holder;
-        float nextChirp = 2f;
+        float nextChirp = 6f;
+        int callsLeft;
+        AudioSource burstSide;
+        float burstPan;
         float level;
 
         public bool Enabled { get; private set; }
@@ -87,19 +90,30 @@ namespace Treadmill.App.Audio
             }
             water.volume = Master * level * WaterNearness(userD) * 0.85f;
 
+            // Birds call now and then: a short burst of one to three calls, then a long quiet
+            // gap (about 15 to 60 seconds, shorter in the forest), never a constant chorus.
             nextChirp -= dt;
             if (nextChirp <= 0)
             {
                 float forest = Mathf.Clamp01(1.15f - alt * 1.3f);
-                nextChirp = Mathf.Lerp(9f, 2.2f, forest) * (0.5f + (float)rng.NextDouble());
-                if (rng.NextDouble() < 0.25 + forest * 0.75)
+                if (callsLeft <= 0)
                 {
-                    AudioSource s = rng.NextDouble() < 0.5 ? birdsLeft : birdsRight;
-                    s.pitch = 0.88f + (float)rng.NextDouble() * 0.3f;
-                    s.panStereo = (s == birdsLeft ? -1f : 1f) * (0.25f + (float)rng.NextDouble() * 0.6f);
-                    s.volume = 1f;
-                    s.PlayOneShot(chirps[rng.Next(chirps.Length)], Master * level * (0.2f + (float)rng.NextDouble() * 0.35f));
+                    callsLeft = rng.NextDouble() < 0.25 + forest * 0.6 ? 1 + rng.Next(3) : 0;
+                    burstSide = rng.NextDouble() < 0.5 ? birdsLeft : birdsRight;
+                    burstPan = (burstSide == birdsLeft ? -1f : 1f) * (0.25f + (float)rng.NextDouble() * 0.6f);
                 }
+                if (callsLeft > 0)
+                {
+                    callsLeft--;
+                    AudioSource s = burstSide;
+                    s.pitch = 0.88f + (float)rng.NextDouble() * 0.3f;
+                    s.panStereo = burstPan;
+                    s.volume = 1f;
+                    s.PlayOneShot(chirps[rng.Next(chirps.Length)], Master * level * (0.15f + (float)rng.NextDouble() * 0.25f));
+                }
+                nextChirp = callsLeft > 0
+                    ? 0.7f + (float)rng.NextDouble() * 1.0f
+                    : Mathf.Lerp(40f, 15f, forest) * (0.75f + 0.75f * (float)rng.NextDouble());
             }
         }
 
