@@ -184,8 +184,8 @@ namespace Treadmill.App.World
             if (geo.Coast)
             {
                 // The pali: green fluted cliffs standing inland, running down into the sea up and down the coast.
-                BuildPali("Far pali", 2700f, 520f, 1150f, 5.7f, new Color(0.3f, 0.5f, 0.38f), 0.5f, (int)RenderQueue.Background + 10);
-                BuildPali("Near pali", 1500f, 260f, 640f, 31.4f, new Color(0.2f, 0.44f, 0.27f), 0.22f, (int)RenderQueue.Background + 20);
+                BuildPali("Far pali", 2700f, 560f, 1200f, 5.7f, 420, 0.42f, (int)RenderQueue.Background + 10);
+                BuildPali("Near pali", 1500f, 280f, 660f, 31.4f, 480, 0.13f, (int)RenderQueue.Background + 20);
                 return;
             }
             BuildRidge("Far range", 2500f, 240f, 620f, 11.3f, new Color(0.62f, 0.72f, 0.84f), 0.5f, (int)RenderQueue.Background + 10);
@@ -195,41 +195,111 @@ namespace Treadmill.App.World
         /// <summary>
         /// A wall of sea cliffs around the inland side of the sky: tall behind the trail,
         /// dropping to nothing out to sea, so along the coast it reads as headland after headland.
+        /// The wall is a real fluted surface (buttress spurs with gullies between them, each spur
+        /// rising to its own point on the crest) and, as the sky shader is unlit, its sunlight is
+        /// painted in from the true slope of every face.
         /// </summary>
-        void BuildPali(string name, float radius, float minHeight, float maxHeight, float seed, Color green, float haze, int queue)
+        void BuildPali(string name, float radius, float minHeight, float maxHeight, float seed, int columns, float haze, int queue)
         {
             var m = new MeshBuilder();
-            const int N = 240;
+            int N = columns;
+            const int Rows = 7;
             float bearing = (float)geo.Route.Map.OceanBearingDeg * Mathf.Deg2Rad;
             Vector3 toSea = new Vector3(Mathf.Sin(bearing), 0, Mathf.Cos(bearing));
-            Color top = Color.Lerp(green, HorizonColor, haze);
-            Color foot = Color.Lerp(Color.Lerp(green, new Color(0.1f, 0.2f, 0.16f), 0.45f), HorizonColor, haze + 0.12f);
-            var peaks = new float[N + 1];
+            Vector3 toSun = -(Quaternion.Euler(52f, 150f, 0f) * Vector3.forward);
+            // A second, weak light from the side, so cliffs with the sun behind them still show their flutes.
+            Vector3 toFill = (Quaternion.Euler(0, 105f, 0) * new Vector3(toSun.x, 0.35f, toSun.z)).normalized;
+            Color deep = new Color(0.035f, 0.13f, 0.07f), green = new Color(0.13f, 0.36f, 0.10f), bright = new Color(0.30f, 0.50f, 0.13f);
+            Color rock = new Color(0.30f, 0.17f, 0.11f), lava = new Color(0.12f, 0.10f, 0.10f);
+            Color air = Color.Lerp(HorizonColor, new Color(0.5f, 0.66f, 0.8f), 0.5f);
+
+            var crest = new float[N + 1];
+            var spur = new float[N + 1];
+            var flute = new float[N + 1];
             var inland = new float[N + 1];
+            float perTurn = N / 240f;
             for (int i = 0; i <= N; i++)
             {
                 int k = i % N;
+                float u = k / perTurn;
                 float a = Mathf.PI * 2f * k / N;
                 Vector3 d = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
-                inland[i] = Mathf.Clamp01((0.22f - Vector3.Dot(d, toSea)) / 0.55f);
-                float n = Mathf.PerlinNoise(k * 0.09f + seed, seed) * 0.6f + Mathf.PerlinNoise(k * 0.37f + seed, seed + 9f) * 0.4f;
-                // A rolling crest with a little raggedness, not a row of teeth.
-                float ragged = 1f - 0.07f * Mathf.PerlinNoise(k * 1.7f + seed, 3f);
-                peaks[i] = Mathf.Lerp(minHeight, maxHeight, Mathf.Clamp01(n * 1.3f - 0.1f)) * ragged * Mathf.SmoothStep(0f, 1f, inland[i]);
+                inland[i] = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((0.22f - Vector3.Dot(d, toSea)) / 0.55f));
+                // Spurs at uneven spacing: a ridged wave whose phase wanders.
+                float phase = u * 0.21f + Mathf.PerlinNoise(u * 0.07f + seed, seed + 4f) * 2.4f;
+                spur[i] = Mathf.Pow(1f - Mathf.Abs(2f * Mathf.Repeat(phase, 1f) - 1f), 1.5f);
+                float phase2 = u * 0.83f + Mathf.PerlinNoise(u * 0.21f + seed, seed + 8f) * 1.7f;
+                flute[i] = 1f - Mathf.Abs(2f * Mathf.Repeat(phase2, 1f) - 1f);
+                float n = Mathf.PerlinNoise(u * 0.09f + seed, seed) * 0.6f + Mathf.PerlinNoise(u * 0.37f + seed, seed + 9f) * 0.4f;
+                float h = Mathf.Lerp(minHeight, maxHeight, Mathf.Clamp01(n * 1.3f - 0.1f));
+                // Every spur climbs to its own point, so the skyline is a row of spires, not a smooth hill.
+                crest[i] = h * (0.84f + 0.16f * spur[i] + 0.05f * flute[i]) * inland[i];
             }
+
+            var pts = new Vector3[N + 1, Rows + 1];
+            for (int i = 0; i <= N; i++)
+            {
+                float a = Mathf.PI * 2f * (i % N) / N;
+                Vector3 d = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+                float h = crest[i];
+                for (int r = 0; r <= Rows; r++)
+                {
+                    float t = r / (float)Rows;
+                    // Near-vertical under the crest, flaring out into aprons at the foot; the spurs
+                    // stand further out the lower they go.
+                    float lean = h * 0.55f * Mathf.Pow(t, 1.7f);
+                    float outward = h * (0.20f * spur[i] + 0.055f * flute[i]) * (0.25f + 0.75f * t);
+                    // The foot goes a little below eye level, so its edge hides behind the land.
+                    pts[i, r] = d * (radius - lean - outward) + Vector3.up * (h * (1f - t * 1.12f));
+                }
+            }
+
             const float Floor = -400f;
             for (int i = 0; i < N; i++)
             {
                 if (inland[i] <= 0 && inland[i + 1] <= 0) continue;
-                float a0 = Mathf.PI * 2f * i / N, a1 = Mathf.PI * 2f * (i + 1) / N;
-                Vector3 d0 = new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0)) * radius;
-                Vector3 d1 = new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1)) * radius;
-                float h0 = peaks[i], h1 = peaks[i + 1];
-                // The cliffs are cut into flutes by the rain: each face of a flute is lit or in shade.
-                float lit0 = i % 2 == 0 ? 1.03f : 0.94f;
-                Color32 t0 = top * lit0, t1 = top * lit0, f0 = foot * lit0, f1 = foot * lit0;
-                m.TriColors(d0 + Vector3.up * Floor, d1 + Vector3.up * Floor, d1 + Vector3.up * h1, f0, f1, t1);
-                m.TriColors(d0 + Vector3.up * Floor, d1 + Vector3.up * h1, d0 + Vector3.up * h0, f0, t1, t0);
+                float u = i / perTurn;
+                float patch = Mathf.PerlinNoise(u * 0.13f + seed * 3f, 7f);
+                for (int r = 0; r < Rows; r++)
+                {
+                    float t = (r + 0.5f) / Rows;
+                    Vector3 p00 = pts[i, r], p10 = pts[i + 1, r], p01 = pts[i, r + 1], p11 = pts[i + 1, r + 1];
+                    float gully = 1f - (spur[i] + spur[i + 1]) * 0.5f;
+                    m.TriColors(p00, p10, p11, PaliColor(p00, p10, p11), PaliColor(p00, p10, p11), PaliColor(p00, p10, p11));
+                    m.TriColors(p00, p11, p01, PaliColor(p00, p11, p01), PaliColor(p00, p11, p01), PaliColor(p00, p11, p01));
+
+                    Color32 PaliColor(Vector3 a, Vector3 b, Vector3 c)
+                    {
+                        Vector3 normal = Vector3.Cross(b - a, c - a).normalized;
+                        Vector3 mid = (a + b + c) / 3f;
+                        if (Vector3.Dot(normal, new Vector3(-mid.x, 0, -mid.z)) < 0) normal = -normal;
+                        float sun = Mathf.Max(0f, Vector3.Dot(normal, toSun));
+                        float fill = Mathf.Max(0f, Vector3.Dot(normal, toFill));
+                        float light = 0.38f + 0.86f * sun + 0.32f * fill + 0.12f * normal.y;
+                        // Gullies sit in shade; the foot of the wall is the darkest, wettest green.
+                        light *= 1f - 0.3f * gully * (0.4f + 0.6f * t);
+                        float vary = Mathf.PerlinNoise(mid.x * 0.006f + seed, mid.y * 0.012f + mid.z * 0.006f);
+                        Color c0 = Color.Lerp(green, bright, Mathf.Clamp01(vary * 1.5f - 0.3f + sun * 0.3f));
+                        c0 = Color.Lerp(c0, deep, Mathf.Clamp01(t * 0.5f + gully * 0.25f));
+                        // Bare rock shows where the wall is sheerest, high up, in streaks.
+                        float sheer = Mathf.Clamp01((0.5f - normal.y) * 2.2f) * Mathf.Clamp01(1.25f - t * 1.6f);
+                        float streak = Mathf.Clamp01((patch - 0.45f) * 4f);
+                        c0 = Color.Lerp(c0, Color.Lerp(rock, lava, vary), sheer * streak * 0.55f);
+                        c0 *= light;
+                        // Air between here and there: more of it low down, and more for the far wall.
+                        c0 = Color.Lerp(c0, air, Mathf.Clamp01(haze * (0.75f + 0.5f * t)));
+                        c0.a = 1f;
+                        return c0;
+                    }
+                }
+                // Below eye level: a dark green skirt, so nothing shows under the wall from high on the trail.
+                Color skirt = Color.Lerp(Color.Lerp(deep, green, 0.45f) * 0.62f, air, Mathf.Clamp01(haze * 1.25f));
+                skirt.a = 1f;
+                Color32 sk = skirt;
+                Vector3 f0 = pts[i, Rows], f1 = pts[i + 1, Rows];
+                Vector3 g0 = new Vector3(f0.x, Floor, f0.z), g1 = new Vector3(f1.x, Floor, f1.z);
+                m.TriColors(f0, f1, g1, sk, sk, sk);
+                m.TriColors(f0, g1, g0, sk, sk, sk);
             }
             var mat = new Material(mountains) { renderQueue = queue };
             m.ToGameObject(name, backdrop, mat, false);

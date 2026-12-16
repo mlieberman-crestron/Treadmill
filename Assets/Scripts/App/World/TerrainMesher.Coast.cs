@@ -15,6 +15,7 @@ namespace Treadmill.App.World
         static readonly Color32 Jungle = new Color32(40, 100, 46, 255);
         static readonly Color32 JungleLight = new Color32(84, 140, 56, 255);
         static readonly Color32 JungleYellow = new Color32(124, 148, 62, 255);
+        static readonly Color32 FernBank = new Color32(30, 82, 40, 255);
         static readonly Color32 Basalt = new Color32(60, 54, 52, 255);
         static readonly Color32 BasaltWarm = new Color32(92, 68, 56, 255);
         static readonly Color32 SandGold = new Color32(172, 154, 112, 255);
@@ -81,13 +82,20 @@ namespace Treadmill.App.World
                 ground = MeshBuilder.Mix(ground, Jungle, Ramp(0.6f, 0.9f, fine) * 0.4f);
             }
 
-            // Trampled red earth beside the path.
-            if (path < 3.4) ground = MeshBuilder.Mix(RedShoulder, ground, Ramp(1.5f, 3.4f, (float)path + (fine - 0.5f) * 1.2f));
+            // Trampled red earth beside the path: a narrow, ragged strip.
+            if (path < 2.6) ground = MeshBuilder.Mix(RedShoulder, ground, Ramp(1.1f, 2.6f, (float)path + (fine - 0.5f) * 1.2f));
 
-            // Steep ground shows red earth first, then bare black lava; some of it stays draped in green.
+            // Steep ground far off shows red earth, then bare black lava; some of it stays draped in green.
+            // Beside the path the banks are overgrown: dark fern green, with only small scraps of earth showing.
             Color32 bare = MeshBuilder.Mix(RedDirt, MeshBuilder.Mix(Basalt, BasaltWarm, fine), Ramp(0.3f, 0.5f, steep + (patch - 0.5f) * 0.2f));
             float draped = Ramp(0.55f, 0.8f, broad) * 0.6f;
-            ground = MeshBuilder.Mix(ground, bare, Ramp(0.2f, 0.36f, steep) * (1f - draped));
+            float farBare = Ramp(0.2f, 0.36f, steep) * (1f - draped);
+            float scrap = (float)TerrainNoise.Unit(mid.x * 0.31 + 140, mid.z * 0.31 + 140);
+            float nearBare = Ramp(0.4f, 0.58f, steep + (fine - 0.5f) * 0.2f) * Ramp(0.62f, 0.78f, scrap) * 0.8f;
+            float near = 1f - Ramp(22f, 55f, (float)path);
+            Color32 fern = MeshBuilder.Mix(FernBank, Jungle, fine);
+            ground = MeshBuilder.Mix(ground, fern, Ramp(0.16f, 0.34f, steep) * near * 0.85f);
+            ground = MeshBuilder.Mix(ground, bare, Mathf.Lerp(farBare, nearBare, near));
 
             if (sea && above < 4.2f)
             {
@@ -154,13 +162,19 @@ namespace Treadmill.App.World
                 Vector3 at = Spot(rng, i, j, out p);
                 if (p.PathDistance < 4.4 || p.WaterDistance < 2.6 || p.Wet || AboveSea(at.y) < 1.6f) continue;
                 if (SlopeAt(at) > 0.75f) continue;
+                // A broad crown must not hang over the walker: the higher the tree stands above
+                // the path, the further back it has to be.
+                float uphill = Mathf.Max(0f, at.y - geo.PointAt((float)p.NearestRouteM).y);
+                bool roomForCrown = p.PathDistance > 9.5 + Mathf.Min(8f, uphill * 0.6f);
+                bool roomForFronds = p.PathDistance > 6.0 + Mathf.Min(5f, uphill * 0.4f);
                 at.y -= 0.3f;
                 double kind = rng.NextDouble();
                 bool low = AboveSea(at.y) < 45f;
                 if (beach || fields) AddPalm(m, at, rng);
-                else if (kind < 0.42 && !far) AddHala(m, at, rng);
+                else if (kind < 0.42 && !far) { if (roomForFronds) AddHala(m, at, rng); }
                 else if (kind < (low ? 0.56 : 0.46)) AddPalm(m, at, rng);
-                else AddTropicalTree(m, at, rng);
+                else if (roomForCrown) AddTropicalTree(m, at, rng);
+                else if (roomForFronds) AddHala(m, at, rng);
             }
             if (beach) return;
 
@@ -181,6 +195,21 @@ namespace Treadmill.App.World
                         Color32 green = MeshBuilder.Shade(MeshBuilder.Mix(Jungle, JungleLight, (float)rng.NextDouble()), 0.9f + (float)rng.NextDouble() * 0.25f);
                         m.Blob(at + Vector3.up * size * 0.45f, new Vector3(size, size * 0.7f, size), green, rng, 0.22f);
                     }
+                }
+            }
+
+            // Ferns hang on the cut banks beside the path, so a bank is never a bare slab.
+            if (!fields && here.PathDistance < 12)
+            {
+                for (int t = 0; t < 2; t++)
+                {
+                    TerrainPoint p;
+                    Vector3 at = Spot(rng, i, j, out p);
+                    if (p.PathDistance < 2.3 || p.Wet || p.WaterDistance < 1.2) continue;
+                    float slope = SlopeAt(at);
+                    if (slope < 0.3f || rng.NextDouble() > 0.45) continue;
+                    Color32 leaf = MeshBuilder.Shade(MeshBuilder.Mix(FernBank, JungleLight, (float)rng.NextDouble()), 0.9f + (float)rng.NextDouble() * 0.3f);
+                    Rosette(small, at + Vector3.up * 0.05f, 0.8f + (float)rng.NextDouble() * 0.7f, 5, 0.4f, leaf, rng);
                 }
             }
 
