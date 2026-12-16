@@ -48,17 +48,19 @@ Shader "Treadmill/TrailOcean"
             fixed4 frag(v2f i) : SV_Target
             {
                 float2 p = i.world.xz;
+                // Bend the pattern so the swells never line up into a grid.
+                p += 14.0 * sin(p.yx * 0.011 + 1.7) + 5.0 * sin(p.yx * 0.037);
                 float dist = length(i.world - _WorldSpaceCameraPos);
                 float t = _Time.y;
                 float swell = sin(p.x * 0.045 + p.y * 0.06 + t * 0.7) * 0.5
                     + sin(p.x * 0.11 - p.y * 0.07 + t * 1.1) * 0.3
-                    + sin(p.x * 0.31 + p.y * 0.27 - t * 1.9) * 0.2;
+                    + sin(p.x * 0.23 + p.y * 0.31 - t * 1.9) * 0.2;
                 float close = 1.0 - smoothstep(60.0, 1100.0, dist);
                 float3 c = lerp(_Deep.rgb, _Shallow.rgb, close * close);
                 float detail = 1.0 - smoothstep(300.0, 2500.0, dist);
                 c *= 1.0 + 0.08 * swell * detail;
-                float cap = smoothstep(0.8, 1.0, swell) * detail;
-                c = lerp(c, float3(0.95, 0.98, 1.0), cap * 0.45);
+                float cap = smoothstep(0.86, 1.0, swell) * detail;
+                c = lerp(c, float3(0.95, 0.98, 1.0), cap * 0.3);
                 c = lerp(c, _Haze.rgb, smoothstep(1000.0, 6000.0, dist) * 0.92);
                 return fixed4(c, 1);
             }

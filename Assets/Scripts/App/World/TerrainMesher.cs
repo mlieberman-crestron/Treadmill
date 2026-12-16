@@ -212,6 +212,13 @@ namespace Treadmill.App.World
             Vector3 b = new Vector3(x + size, (float)p10.Height, z);
             Vector3 c = new Vector3(x + size, (float)p11.Height, z + size);
             Vector3 d = new Vector3(x, (float)p01.Height, z + size);
+            // Split along the flatter diagonal: on steep ground the other way gives a row of saw teeth.
+            if (geo.Coast && System.Math.Abs(p00.Height - p11.Height) > System.Math.Abs(p10.Height - p01.Height))
+            {
+                m.Tri(a, b, d, LandColor(a, b, d, p00, p10, p01), Vector3.up);
+                m.Tri(b, c, d, LandColor(b, c, d, p10, p11, p01), Vector3.up);
+                return;
+            }
             m.Tri(a, b, c, LandColor(a, b, c, p00, p10, p11), Vector3.up);
             m.Tri(a, c, d, LandColor(a, c, d, p00, p11, p01), Vector3.up);
         }

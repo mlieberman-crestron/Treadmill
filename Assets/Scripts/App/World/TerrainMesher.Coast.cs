@@ -10,18 +10,18 @@ namespace Treadmill.App.World
     /// </summary>
     public sealed partial class TerrainMesher
     {
-        static readonly Color32 RedDirt = new Color32(172, 88, 54, 255);
-        static readonly Color32 RedShoulder = new Color32(136, 82, 54, 255);
-        static readonly Color32 Jungle = new Color32(44, 118, 50, 255);
-        static readonly Color32 JungleLight = new Color32(104, 170, 62, 255);
-        static readonly Color32 JungleYellow = new Color32(150, 180, 70, 255);
+        static readonly Color32 RedDirt = new Color32(142, 76, 50, 255);
+        static readonly Color32 RedShoulder = new Color32(112, 76, 50, 255);
+        static readonly Color32 Jungle = new Color32(40, 100, 46, 255);
+        static readonly Color32 JungleLight = new Color32(84, 140, 56, 255);
+        static readonly Color32 JungleYellow = new Color32(124, 148, 62, 255);
         static readonly Color32 Basalt = new Color32(60, 54, 52, 255);
         static readonly Color32 BasaltWarm = new Color32(92, 68, 56, 255);
-        static readonly Color32 SandGold = new Color32(226, 204, 152, 255);
-        static readonly Color32 SandWet = new Color32(176, 156, 116, 255);
-        static readonly Color32 Foam = new Color32(238, 246, 246, 255);
+        static readonly Color32 SandGold = new Color32(196, 176, 128, 255);
+        static readonly Color32 SandWet = new Color32(150, 132, 98, 255);
+        static readonly Color32 Foam = new Color32(214, 224, 224, 255);
         static readonly Color32 SeaBed = new Color32(64, 120, 122, 255);
-        static readonly Color32 TaroGreen = new Color32(66, 148, 66, 255);
+        static readonly Color32 TaroGreen = new Color32(58, 126, 58, 255);
         static readonly Color32 Pond = new Color32(72, 104, 98, 255);
         static readonly Color32 PalmTrunk = new Color32(150, 128, 100, 255);
         static readonly Color32 PalmGreen = new Color32(70, 146, 56, 255);
@@ -29,8 +29,8 @@ namespace Treadmill.App.World
         static readonly Color32 HalaTrunk = new Color32(132, 118, 100, 255);
         static readonly Color32 TiRed = new Color32(172, 44, 84, 255);
         static readonly Color32 Kukui = new Color32(150, 190, 120, 255);
-        static readonly Color32 BoardPlank = new Color32(170, 150, 122, 255);
-        static readonly Color32 BoardBeam = new Color32(108, 90, 70, 255);
+        static readonly Color32 BoardPlank = new Color32(132, 112, 88, 255);
+        static readonly Color32 BoardBeam = new Color32(84, 68, 52, 255);
         static readonly Color32[] TropicPetals =
         {
             new Color32(232, 56, 60, 255), new Color32(250, 214, 60, 255), new Color32(252, 250, 240, 255),
@@ -141,10 +141,12 @@ namespace Treadmill.App.World
             bool beach = terrain.HasSea && above < 4f;
             float glade = Ramp(0.6f, 0.74f, (float)TerrainNoise.Unit(cx * 0.02 + 900, cz * 0.02 + 900));
 
-            float treeChance = (here.PathDistance < 30 ? 0.2f : 0.12f) * (1f - glade * 0.7f);
+            // Thick beside the path where it is seen close up, thinner far off (every tree costs the iPad something).
+            bool far = here.PathDistance > 32;
+            float treeChance = (far ? 0.045f : 0.15f) * (1f - glade * 0.7f);
             if (seaward) treeChance *= 0.3f;
-            if (fields) treeChance = here.PathDistance > 16 ? 0.06f : 0.012f;
-            if (beach) treeChance = above > 2.2f ? 0.07f : 0f;
+            if (fields) treeChance = here.PathDistance > 16 ? 0.012f : 0.004f;
+            if (beach) treeChance = above > 2.2f ? 0.05f : 0f;
             for (int t = 0; t < 2; t++)
             {
                 if (rng.NextDouble() > treeChance) continue;
@@ -156,7 +158,7 @@ namespace Treadmill.App.World
                 double kind = rng.NextDouble();
                 bool low = AboveSea(at.y) < 45f;
                 if (beach || fields) AddPalm(m, at, rng);
-                else if (kind < 0.42) AddHala(m, at, rng);
+                else if (kind < 0.42 && !far) AddHala(m, at, rng);
                 else if (kind < (low ? 0.56 : 0.46)) AddPalm(m, at, rng);
                 else AddTropicalTree(m, at, rng);
             }

@@ -184,7 +184,7 @@ namespace Treadmill.App.World
             if (geo.Coast)
             {
                 // The pali: green fluted cliffs standing inland, running down into the sea up and down the coast.
-                BuildPali("Far pali", 2700f, 520f, 1150f, 5.7f, new Color(0.36f, 0.52f, 0.5f), 0.55f, (int)RenderQueue.Background + 10);
+                BuildPali("Far pali", 2700f, 520f, 1150f, 5.7f, new Color(0.3f, 0.5f, 0.38f), 0.5f, (int)RenderQueue.Background + 10);
                 BuildPali("Near pali", 1500f, 260f, 640f, 31.4f, new Color(0.2f, 0.44f, 0.27f), 0.22f, (int)RenderQueue.Background + 20);
                 return;
             }
@@ -213,9 +213,9 @@ namespace Treadmill.App.World
                 Vector3 d = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
                 inland[i] = Mathf.Clamp01((0.22f - Vector3.Dot(d, toSea)) / 0.55f);
                 float n = Mathf.PerlinNoise(k * 0.09f + seed, seed) * 0.6f + Mathf.PerlinNoise(k * 0.37f + seed, seed + 9f) * 0.4f;
-                // Sharp fins between deep flutes, the way rain cuts these cliffs.
-                float fin = (k % 4 == 0 ? 1f : k % 2 == 0 ? 0.9f : 0.8f);
-                peaks[i] = Mathf.Lerp(minHeight, maxHeight, Mathf.Clamp01(n * 1.3f - 0.1f)) * fin * Mathf.SmoothStep(0f, 1f, inland[i]);
+                // A rolling crest with a little raggedness, not a row of teeth.
+                float ragged = 1f - 0.07f * Mathf.PerlinNoise(k * 1.7f + seed, 3f);
+                peaks[i] = Mathf.Lerp(minHeight, maxHeight, Mathf.Clamp01(n * 1.3f - 0.1f)) * ragged * Mathf.SmoothStep(0f, 1f, inland[i]);
             }
             const float Floor = -400f;
             for (int i = 0; i < N; i++)
@@ -225,8 +225,8 @@ namespace Treadmill.App.World
                 Vector3 d0 = new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0)) * radius;
                 Vector3 d1 = new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1)) * radius;
                 float h0 = peaks[i], h1 = peaks[i + 1];
-                // Each face of a flute is lit or in shade.
-                float lit0 = i % 2 == 0 ? 1.08f : 0.82f;
+                // The cliffs are cut into flutes by the rain: each face of a flute is lit or in shade.
+                float lit0 = i % 2 == 0 ? 1.06f : 0.9f;
                 Color32 t0 = top * lit0, t1 = top * lit0, f0 = foot * lit0, f1 = foot * lit0;
                 m.TriColors(d0 + Vector3.up * Floor, d1 + Vector3.up * Floor, d1 + Vector3.up * h1, f0, f1, t1);
                 m.TriColors(d0 + Vector3.up * Floor, d1 + Vector3.up * h1, d0 + Vector3.up * h0, f0, t1, t0);

@@ -137,6 +137,10 @@ for j,o in enumerate(OFF): D[:,j] = np.clip(D[:,j], -lim[abs(o)] if o<0 else -20
 # the sea side never climbs above the path on the cliffs
 for j,o in enumerate(OFF):
     if o>0: D[:,j] = np.where(cliff>0.5, np.minimum(D[:,j], -o*0.25), D[:,j])
+# the last stretch is the beach: open, nearly level sand to both sides, running down to the water ahead
+beach = np.array([4.0, 2.5, 1.2, 0.4, -0.2, -0.5, -0.9, -1.4])
+wb = np.clip((d-(junction_d+10))/35,0,1); wb = wb*wb*(3-2*wb)
+D = D*(1-wb[:,None]) + beach[None,:]*wb[:,None]
 ocean_bearing = math.degrees(math.atan2((rx*cliff).sum(), (rz*cliff).sum()))%360
 print('ocean bearing', ocean_bearing, 'shore dist min/med', shore.min(), np.median(shore))
 gul = [(d[i], raw[i]) for i in range(13,N-13) if raw[i]==raw[i-12:i+13].min() and kee_d+300<d[i]<junction_d-300 and e[i]-raw[i]>25]
