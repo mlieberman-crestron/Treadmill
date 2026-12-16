@@ -1,5 +1,7 @@
 using Treadmill.App.Ble;
+using System.Collections.Generic;
 using Treadmill.Core.Ftms;
+using Treadmill.Core.Profiles;
 using Treadmill.Core.Routes;
 using Treadmill.Core.Workout;
 using UnityEngine;
@@ -56,6 +58,7 @@ namespace Treadmill.App.UI
                 label.normal.textColor = Color.white;
                 button = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
                 button.normal.textColor = Color.white;
+                field = new GUIStyle(GUI.skin.textField) { fontSize = 24, alignment = TextAnchor.MiddleLeft };
             }
             if (profile == null || profileOf != app.Route)
             {
@@ -88,7 +91,10 @@ namespace Treadmill.App.UI
 
         void DrawMenu()
         {
-            float w = 700, h = 946, x = (width - w) / 2, y = (CanvasHeight - h) / 2;
+            float w = 700, h = 946, y = (CanvasHeight - h) / 2;
+            // Centred, but moved right if needed to make room for the hikers panel on the left.
+            float x = Mathf.Max((width - w) / 2, 24 + PeopleWidth + 16);
+            DrawPeople(y, h);
             Box(new Rect(x, y, w, h), PanelStrong);
             RouteProfile r = app.Route;
             // Trail picker: the arrows step through the trails; the world behind the menu changes to match.
@@ -147,25 +153,25 @@ namespace Treadmill.App.UI
             float sy = y + h - 432;
             Text(new Rect(x + 50, sy, 250, 40), "Incline strength", 24, Muted, TextAnchor.MiddleLeft, false);
             if (Button(new Rect(x + 300, sy, 56, 44), "–", new Color(0.3f, 0.34f, 0.4f), 28))
-                app.Incline.DifficultyScale = Mathf.Max(0.5f, (float)app.Incline.DifficultyScale - 0.1f);
+                app.SetInclineStrength(app.Incline.DifficultyScale - 0.1);
             Text(new Rect(x + 360, sy, 110, 44), Mathf.RoundToInt((float)app.Incline.DifficultyScale * 100) + "%", 28, Color.white, TextAnchor.MiddleCenter, true);
             if (Button(new Rect(x + 474, sy, 56, 44), "+", new Color(0.3f, 0.34f, 0.4f), 28))
-                app.Incline.DifficultyScale = Mathf.Min(1f, (float)app.Incline.DifficultyScale + 0.1f);
+                app.SetInclineStrength(app.Incline.DifficultyScale + 0.1);
             Text(new Rect(x + 540, sy, 150, 44), "of trail grade", 20, Muted, TextAnchor.MiddleLeft, false);
 
             sy += 56;
             Text(new Rect(x + 50, sy, 250, 40), "Highest incline", 24, Muted, TextAnchor.MiddleLeft, false);
             if (Button(new Rect(x + 300, sy, 56, 44), "–", new Color(0.3f, 0.34f, 0.4f), 28))
-                app.Incline.MaxInclinePercent = Mathf.Max(2f, (float)app.Incline.MaxInclinePercent - 1f);
+                app.SetMaxIncline(app.Incline.MaxInclinePercent - 1);
             Text(new Rect(x + 360, sy, 110, 44), app.Incline.MaxInclinePercent.ToString("0") + "%", 28, Color.white, TextAnchor.MiddleCenter, true);
             if (Button(new Rect(x + 474, sy, 56, 44), "+", new Color(0.3f, 0.34f, 0.4f), 28))
-                app.Incline.MaxInclinePercent = Mathf.Min(15f, (float)app.Incline.MaxInclinePercent + 1f);
+                app.SetMaxIncline(app.Incline.MaxInclinePercent + 1);
 
             sy += 56;
             Text(new Rect(x + 50, sy, 250, 40), "Pace level", 24, Muted, TextAnchor.MiddleLeft, false);
-            if (Button(new Rect(x + 300, sy, 56, 44), "–", new Color(0.3f, 0.34f, 0.4f), 28)) app.PaceLevel = PaceLevels.Clamp(app.PaceLevel - 1);
+            if (Button(new Rect(x + 300, sy, 56, 44), "–", new Color(0.3f, 0.34f, 0.4f), 28)) app.SetPaceLevel(app.PaceLevel - 1);
             Text(new Rect(x + 360, sy, 110, 44), app.PaceLevel + " / " + PaceLevels.Max, 28, Color.white, TextAnchor.MiddleCenter, true);
-            if (Button(new Rect(x + 474, sy, 56, 44), "+", new Color(0.3f, 0.34f, 0.4f), 28)) app.PaceLevel = PaceLevels.Clamp(app.PaceLevel + 1);
+            if (Button(new Rect(x + 474, sy, 56, 44), "+", new Color(0.3f, 0.34f, 0.4f), 28)) app.SetPaceLevel(app.PaceLevel + 1);
             Text(new Rect(x + 540, sy, 150, 44), "sets the speeds", 20, Muted, TextAnchor.MiddleLeft, false);
 
             // the four effort bands at this level
@@ -185,7 +191,7 @@ namespace Treadmill.App.UI
             sy += 56;
             Text(new Rect(x + 50, sy, 250, 40), "Units", 24, Muted, TextAnchor.MiddleLeft, false);
             if (Button(new Rect(x + 300, sy, 190, 44), app.Imperial ? "mph · mi · ft" : "km/h · km · m", new Color(0.3f, 0.34f, 0.4f), 20))
-                app.Imperial = !app.Imperial;
+                app.SetImperial(!app.Imperial);
             if (Button(new Rect(x + 500, sy, 150, 44), app.Sound.Enabled ? "Sound on" : "Sound off", app.Sound.Enabled ? new Color(0.24f, 0.46f, 0.36f) : new Color(0.3f, 0.34f, 0.4f), 20))
                 app.Sound.SetEnabled(!app.Sound.Enabled);
 
@@ -206,6 +212,180 @@ namespace Treadmill.App.UI
                 28, Color.white, TextAnchor.MiddleCenter, true);
             if (Button(new Rect(x + 474, sy, 56, 44), "+", new Color(0.3f, 0.34f, 0.4f), 28)) app.SetWeightKg(app.WeightKg + weightStep);
             Text(new Rect(x + 540, sy, 150, 44), "for calories", 20, Muted, TextAnchor.MiddleLeft, false);
+        }
+
+        // ---------- hikers ----------
+
+        const float PeopleWidth = 300;
+
+        static readonly Color[] PersonColors =
+        {
+            new Color(0.3f, 0.62f, 0.95f), new Color(0.93f, 0.42f, 0.62f), new Color(0.98f, 0.72f, 0.2f),
+            new Color(0.4f, 0.8f, 0.5f), new Color(0.7f, 0.5f, 0.95f),
+        };
+
+        static Color PersonColor(UserProfile p)
+        {
+            return PersonColors[Mathf.Clamp(p.Color, 0, PersonColors.Length - 1)];
+        }
+
+        TouchScreenKeyboard keyboard;
+        string renamingId;
+        string nameDraft;
+        GUIStyle field;
+
+        void Update()
+        {
+            // The iPad's own keyboard edits a hiker's name; pick up the result once it closes.
+            if (keyboard == null) return;
+            if (keyboard.status == TouchScreenKeyboard.Status.Done)
+            {
+                if (app.User.Id == renamingId) app.RenameUser(keyboard.text);
+                keyboard = null;
+                renamingId = null;
+            }
+            else if (keyboard.status != TouchScreenKeyboard.Status.Visible)
+            {
+                keyboard = null;
+                renamingId = null;
+            }
+        }
+
+        void StartRename()
+        {
+            renamingId = app.User.Id;
+            nameDraft = app.User.Name;
+            if (TouchScreenKeyboard.isSupported)
+            {
+                keyboard = TouchScreenKeyboard.Open(app.User.Name, TouchScreenKeyboardType.Default, false, false, false, false, "Name", UserProfile.MaxNameLength);
+            }
+        }
+
+        void FinishRename()
+        {
+            if (renamingId == app.User.Id && nameDraft != null) app.RenameUser(nameDraft);
+            renamingId = null;
+            nameDraft = null;
+        }
+
+        /// <summary>Left of the menu: who is hiking, and that hiker's own numbers.</summary>
+        void DrawPeople(float top, float h)
+        {
+            float x = 24, w = PeopleWidth;
+            Box(new Rect(x, top, w, h), PanelStrong);
+            Text(new Rect(x + 20, top + 12, w - 40, 30), "WHO'S HIKING", 18, Accent, TextAnchor.MiddleLeft, true);
+
+            UserProfile me = app.User;
+            bool typingHere = renamingId == me.Id && keyboard == null && !TouchScreenKeyboard.isSupported;
+            float py = top + 48;
+            foreach (UserProfile p in app.Profiles.Profiles)
+            {
+                bool active = p == me;
+                Rect row = new Rect(x + 16, py, w - 32, 52);
+                Box(row, active ? new Color(1f, 1f, 1f, 0.16f) : new Color(1f, 1f, 1f, 0.05f));
+                Box(new Rect(row.x, row.y, 8, row.height), PersonColor(p));
+                Rect nameRect = new Rect(row.x + 22, row.y + 4, row.width - 30, row.height - 8);
+                if (active && typingHere)
+                {
+                    // Editor and desktop: type into the row; Enter saves.
+                    Event e = Event.current;
+                    if (e.type == EventType.KeyDown && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter))
+                    {
+                        FinishRename();
+                        e.Use();
+                    }
+                    else nameDraft = GUI.TextField(nameRect, nameDraft ?? "", UserProfile.MaxNameLength, field);
+                }
+                else
+                {
+                    string shown = active && keyboard != null && renamingId == p.Id ? keyboard.text : p.Name;
+                    Text(nameRect, shown, 26, active ? Color.white : Muted, TextAnchor.MiddleLeft, active);
+                    if (!active && GUI.Button(row, GUIContent.none, GUIStyle.none))
+                    {
+                        renamingId = null;
+                        keyboard = null;
+                        app.SwitchUser(p.Id);
+                    }
+                }
+                py += 58;
+            }
+
+            Color grey = new Color(0.3f, 0.34f, 0.4f);
+            float bw = (w - 32 - 8) / 2f;
+            if (typingHere)
+            {
+                if (Button(new Rect(x + 16, py, bw, 44), "Save name", Good, 20)) FinishRename();
+            }
+            else if (Button(new Rect(x + 16, py, bw, 44), "Rename", grey, 20)) StartRename();
+            if (app.Profiles.CanAdd && Button(new Rect(x + 16 + bw + 8, py, bw, 44), "+ Add hiker", grey, 20))
+            {
+                renamingId = null;
+                app.AddUser();
+                StartRename();
+            }
+            py += 64;
+
+            DrawPersonStats(x + 20, py, w - 40, top + h - 10);
+        }
+
+        void DrawPersonStats(float x, float y, float w, float bottom)
+        {
+            UserProfile me = app.User;
+            bool imp = app.Imperial;
+            List<HikeRecord> hikes = me.Hikes;
+            Text(new Rect(x, y, w, 28), me.Name.ToUpperInvariant() + "'S HIKES", 18, PersonColor(me), TextAnchor.MiddleLeft, true);
+            Box(new Rect(x, y + 30, w, 2), new Color(1f, 1f, 1f, 0.15f));
+            y += 38;
+            if (hikes.Count == 0)
+            {
+                Wrapped(new Rect(x, y, w, 120), "No hikes yet. Each hike you finish or end (a minute or more) is saved here, with a best time for every trail.", 19, Muted, TextAnchor.UpperLeft, false);
+                return;
+            }
+
+            System.DateTime today = System.DateTime.Today;
+            HikeTotals week = ProfileStats.Since(hikes, ProfileStats.WeekStart(today));
+            HikeTotals all = ProfileStats.Totals(hikes);
+            int streak = ProfileStats.DayStreak(hikes, today);
+            string du = " " + Units.DistanceUnit(imp);
+            y = StatRow(x, y, w, "This week", Units.Distance(week.DistanceM, imp) + du + " · " + week.Hikes + (week.Hikes == 1 ? " hike" : " hikes"));
+            y = StatRow(x, y, w, "Day streak", streak + (streak == 1 ? " day" : " days"));
+            y = StatRow(x, y, w, "All hikes", all.Hikes + " (" + all.Finished + " finished)");
+            y = StatRow(x, y, w, "Distance", Units.Distance(all.DistanceM, imp) + du);
+            y = StatRow(x, y, w, "Climbed", Units.Height(all.ClimbedM, imp) + " " + Units.HeightUnit(imp));
+            y = StatRow(x, y, w, "Time", Units.Time(all.MovingTimeS));
+
+            y += 12;
+            Text(new Rect(x, y, w, 28), "ON THIS TRAIL", 18, Accent, TextAnchor.MiddleLeft, true);
+            Box(new Rect(x, y + 30, w, 2), new Color(1f, 1f, 1f, 0.15f));
+            y += 38;
+            HikeRecord best = ProfileStats.BestOnRoute(hikes, app.Route.Id);
+            int times = ProfileStats.TimesOnRoute(hikes, app.Route.Id);
+            y = StatRow(x, y, w, "Best time", best != null ? Units.Time(best.MovingTimeS) : "--");
+            y = StatRow(x, y, w, "Hiked", times + (times == 1 ? " time" : " times"));
+
+            y += 12;
+            Text(new Rect(x, y, w, 28), "RECENT", 18, Accent, TextAnchor.MiddleLeft, true);
+            Box(new Rect(x, y + 30, w, 2), new Color(1f, 1f, 1f, 0.15f));
+            y += 38;
+            foreach (HikeRecord hk in ProfileStats.Recent(hikes, 3))
+            {
+                if (y + 46 > bottom) break;
+                System.DateTime? day = hk.Day;
+                string when = day.HasValue ? day.Value.ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture) : "";
+                Text(new Rect(x, y, w, 24), when + "  ·  " + hk.RouteName, 18, Color.white, TextAnchor.MiddleLeft, true);
+                Text(new Rect(x, y + 22, w, 22),
+                    Units.Distance(hk.DistanceM, imp) + du + "  ·  " + Units.Time(hk.MovingTimeS) + "  ·  " + Units.Height(hk.ClimbedM, imp) + " " + Units.HeightUnit(imp)
+                        + (hk.Finished ? "" : "  ·  ended early"),
+                    17, Muted, TextAnchor.MiddleLeft, false);
+                y += 50;
+            }
+        }
+
+        float StatRow(float x, float y, float w, string name, string value)
+        {
+            Text(new Rect(x, y, w, 30), name, 19, Muted, TextAnchor.MiddleLeft, false);
+            Text(new Rect(x, y, w, 30), value, 20, Color.white, TextAnchor.MiddleRight, true);
+            return y + 32;
         }
 
         /// <summary>Short status of the heart-rate strap for the menu.</summary>
@@ -414,10 +594,26 @@ namespace Treadmill.App.UI
         {
             WorkoutSession s = app.Session;
             bool imp = app.Imperial;
-            float w = Mathf.Min(1180, width - 48), h = 880, x = (width - w) / 2, y = (CanvasHeight - h) / 2;
+            float w = Mathf.Min(1180, width - 48), h = 916, x = (width - w) / 2, y = (CanvasHeight - h) / 2;
             Box(new Rect(x, y, w, h), PanelStrong);
             Text(new Rect(x, y + 22, w, 64), s.Finished ? app.Route.FinishTitle : "Hike ended", 50, s.Finished ? Good : Color.white, TextAnchor.MiddleCenter, true);
             Text(new Rect(x, y + 84, w, 30), app.Route.Name + "  ·  " + Mathf.RoundToInt((float)s.Progress * 100) + "% of the route", 22, Muted, TextAnchor.MiddleCenter, false);
+            // Where the hike went: the active hiker's history, and whether it beat their best.
+            string saved;
+            Color savedColor = Muted;
+            if (app.LastSaved == null) saved = "Not saved: hikes under a minute are not kept";
+            else if (app.LastWasBest)
+            {
+                saved = "New best time on this trail for " + app.User.Name + "!  Saved to " + app.User.Name + "'s hikes";
+                savedColor = Accent;
+            }
+            else
+            {
+                HikeRecord best = ProfileStats.BestOnRoute(app.User.Hikes, app.Route.Id);
+                saved = "Saved to " + app.User.Name + "'s hikes" + (best != null ? "   ·   best on this trail " + Units.Time(best.MovingTimeS) : "");
+                savedColor = PersonColor(app.User);
+            }
+            Text(new Rect(x, y + 114, w, 30), saved, 22, savedColor, TextAnchor.MiddleCenter, true);
 
             string speedUnit = " " + Units.SpeedUnit(imp), heightUnit = " " + Units.HeightUnit(imp);
             string[] leftNames = { "Total time", "Moving time", "Stopped time", "Distance", "Average moving speed", "Max speed", "Moving pace" };
@@ -449,7 +645,7 @@ namespace Treadmill.App.UI
                 Mathf.RoundToInt((float)s.EnergyKcal) + " kcal",
                 treadmillSays,
             };
-            float colW = (w - 140) / 2f, top = y + 136;
+            float colW = (w - 140) / 2f, top = y + 172;
             SummaryColumn(x + 50, top, colW, "TIME AND DISTANCE", leftNames, leftValues);
             SummaryColumn(x + 90 + colW, top, colW, "CLIMB AND EFFORT", rightNames, rightValues);
 

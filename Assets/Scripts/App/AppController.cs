@@ -3,6 +3,7 @@ using Treadmill.App.Ble;
 using Treadmill.App.UI;
 using Treadmill.App.World;
 using Treadmill.Core.Ftms;
+using Treadmill.Core.Profiles;
 using Treadmill.Core.Routes;
 using Treadmill.Core.Workout;
 using UnityEngine;
@@ -33,11 +34,25 @@ namespace Treadmill.App
         public InclineController Incline { get; private set; }
         public PaceCue Cue { get; private set; }
 
-        public bool Imperial = true;
+        /// <summary>Everyone who hikes on this iPad, with their settings and saved hikes.</summary>
+        public ProfileBook Profiles { get; private set; }
+
+        /// <summary>The hiker whose settings are in use and whose hikes are saved.</summary>
+        public UserProfile User { get { return Profiles.Active; } }
+
+        public bool Imperial { get; private set; }
 
         /// <summary>Pace level 1 to 9: sets the speed range of each effort band. See <see cref="PaceLevels"/>.</summary>
-        public int PaceLevel = PaceLevels.Default;
-        public int MaxHeartRate = 180;
+        public int PaceLevel { get; private set; }
+        public int MaxHeartRate { get; private set; }
+
+        /// <summary>The hike just saved to the hiker's history, or null (too short to keep).</summary>
+        public HikeRecord LastSaved { get; private set; }
+
+        /// <summary>True when <see cref="LastSaved"/> is the hiker's fastest finish of that trail.</summary>
+        public bool LastWasBest { get; private set; }
+
+        System.DateTime hikeStartedLocal;
 
         /// <summary>Chooses between a strap linked to the app and the treadmill's own heart rate.</summary>
         public HeartRateSource Heart { get; private set; }
@@ -52,13 +67,80 @@ namespace Treadmill.App
         public bool HikeUsedStrap { get; private set; }
 
         /// <summary>Body weight for the energy estimate.</summary>
-        public double WeightKg = WorkoutSession.DefaultWeightKg;
+        public double WeightKg { get; private set; }
 
         public void SetWeightKg(double kg)
         {
-            WeightKg = System.Math.Max(35, System.Math.Min(180, kg));
-            PlayerPrefs.SetFloat("weightKg", (float)WeightKg);
-            Session.WeightKg = WeightKg;
+            User.WeightKg = kg;
+            SaveUser();
+        }
+
+        public void SetImperial(bool imperial)
+        {
+            User.Imperial = imperial;
+            SaveUser();
+        }
+
+        public void SetPaceLevel(int level)
+        {
+            User.PaceLevel = level;
+            SaveUser();
+        }
+
+        public void SetInclineStrength(double share)
+        {
+            User.InclineStrength = share;
+            SaveUser();
+        }
+
+        public void SetMaxIncline(double percent)
+        {
+            User.MaxInclinePercent = percent;
+            SaveUser();
+        }
+
+        /// <summary>Menu only: makes another hiker the active one and loads their settings.</summary>
+        public void SwitchUser(string id)
+        {
+            if (Screen != AppScreen.Menu || !Profiles.Select(id)) return;
+            highHeartFor = 0;
+            SaveUser();
+        }
+
+        /// <summary>Menu only: adds a hiker and makes them active.</summary>
+        public void AddUser()
+        {
+            if (Screen != AppScreen.Menu) return;
+            UserProfile p = Profiles.Add("");
+            if (p == null) return;
+            Profiles.Select(p.Id);
+            SaveUser();
+        }
+
+        public void RenameUser(string name)
+        {
+            User.Name = UserProfile.CleanName(name, User.Name);
+            SaveUser();
+        }
+
+        /// <summary>Clamps the active hiker's settings, copies them into the running app and saves.</summary>
+        void SaveUser()
+        {
+            ApplyUser();
+            ProfileStore.Save(Profiles);
+        }
+
+        void ApplyUser()
+        {
+            UserProfile u = User;
+            u.Sanitize();
+            Imperial = u.Imperial;
+            PaceLevel = u.PaceLevel;
+            MaxHeartRate = u.MaxHeartRate;
+            WeightKg = u.WeightKg;
+            Incline.DifficultyScale = u.InclineStrength;
+            Incline.MaxInclinePercent = u.MaxInclinePercent;
+            if (Session != null) Session.WeightKg = WeightKg;
         }
 
         /// <summary>Heart rate at or above this share of the maximum counts as high.</summary>
@@ -71,8 +153,8 @@ namespace Treadmill.App
 
         public void SetMaxHeartRate(int bpm)
         {
-            MaxHeartRate = Mathf.Clamp(bpm, 120, 220);
-            PlayerPrefs.SetInt("maxHeartRate", MaxHeartRate);
+            User.MaxHeartRate = bpm;
+            SaveUser();
         }
 
         /// <summary>Simulator only: multiplies how fast the hike passes, for quick testing.</summary>
@@ -137,8 +219,6 @@ namespace Treadmill.App
             UnityEngine.Screen.sleepTimeout = SleepTimeout.NeverSleep;
             QualitySettings.antiAliasing = 4;
 
-            MaxHeartRate = Mathf.Clamp(PlayerPrefs.GetInt("maxHeartRate", MaxHeartRate), 120, 220);
-            WeightKg = PlayerPrefs.GetFloat("weightKg", (float)WeightKg);
             Heart = new HeartRateSource();
             if (IosBleTransport.IsSupported)
             {
@@ -148,6 +228,8 @@ namespace Treadmill.App
             }
 
             Incline = new InclineController();
+            Profiles = ProfileStore.Load();
+            ApplyUser();
             LoadRoute(PlayerPrefs.GetString("route", RouteLibrary.Ids[0]));
             gameObject.AddComponent<Hud>().Init(this);
         }
@@ -187,13 +269,29 @@ namespace Treadmill.App
             Session = new WorkoutSession(Route) { WeightKg = WeightKg };
             Incline.Resume();
             HikeUsedStrap = false;
+            LastSaved = null;
+            LastWasBest = false;
+            hikeStartedLocal = System.DateTime.Now;
             life.Reset();
             Screen = AppScreen.Hiking;
         }
 
         public void EndHike()
         {
+            if (Screen != AppScreen.Hiking) return;
+            SaveHike();
             Screen = AppScreen.Summary;
+        }
+
+        /// <summary>Adds the hike that just ended to the active hiker's history, unless it was too short to count.</summary>
+        void SaveHike()
+        {
+            if (!HikeRecord.WorthKeeping(Session)) return;
+            HikeRecord record = HikeRecord.From(Session, hikeStartedLocal, PaceLevel, Incline.DifficultyScale);
+            LastWasBest = ProfileStats.IsNewBest(User.Hikes, record);
+            User.Hikes.Add(record);
+            LastSaved = record;
+            ProfileStore.Save(Profiles);
         }
 
         public void BackToMenu()
@@ -260,7 +358,7 @@ namespace Treadmill.App
                 double lead = DisplaySpeedKmh / 3.6 * InclineLeadSeconds * FastForward;
                 routeGrade = Route.GradePercentAt(Session.DistanceM + lead);
                 Cue = PaceCoach.CueFor(Route, Session.DistanceM, speed, PaceLevel);
-                if (Session.Finished) Screen = AppScreen.Summary;
+                if (Session.Finished) EndHike();
             }
 
             // On the menu and the summary the trail grade is zero, so a deck left
