@@ -249,7 +249,8 @@ namespace Treadmill.App.World
                     // stand further out the lower they go.
                     float lean = h * 0.55f * Mathf.Pow(t, 1.7f);
                     float outward = h * (0.20f * spur[i] + 0.055f * flute[i]) * (0.25f + 0.75f * t);
-                    pts[i, r] = d * (radius - lean - outward) + Vector3.up * (h * (1f - t));
+                    // The foot goes a little below eye level, so its edge hides behind the land.
+                    pts[i, r] = d * (radius - lean - outward) + Vector3.up * (h * (1f - t * 1.12f));
                 }
             }
 
@@ -274,7 +275,7 @@ namespace Treadmill.App.World
                         if (Vector3.Dot(normal, new Vector3(-mid.x, 0, -mid.z)) < 0) normal = -normal;
                         float sun = Mathf.Max(0f, Vector3.Dot(normal, toSun));
                         float fill = Mathf.Max(0f, Vector3.Dot(normal, toFill));
-                        float light = 0.34f + 0.78f * sun + 0.30f * fill + 0.12f * normal.y;
+                        float light = 0.38f + 0.86f * sun + 0.32f * fill + 0.12f * normal.y;
                         // Gullies sit in shade; the foot of the wall is the darkest, wettest green.
                         light *= 1f - 0.3f * gully * (0.4f + 0.6f * t);
                         float vary = Mathf.PerlinNoise(mid.x * 0.006f + seed, mid.y * 0.012f + mid.z * 0.006f);
@@ -292,7 +293,7 @@ namespace Treadmill.App.World
                     }
                 }
                 // Below eye level: a dark green skirt, so nothing shows under the wall from high on the trail.
-                Color skirt = Color.Lerp(deep * 0.8f, air, Mathf.Clamp01(haze * 1.25f));
+                Color skirt = Color.Lerp(Color.Lerp(deep, green, 0.45f) * 0.62f, air, Mathf.Clamp01(haze * 1.25f));
                 skirt.a = 1f;
                 Color32 sk = skirt;
                 Vector3 f0 = pts[i, Rows], f1 = pts[i + 1, Rows];

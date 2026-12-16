@@ -199,17 +199,17 @@ namespace Treadmill.App.World
             }
 
             // Ferns hang on the cut banks beside the path, so a bank is never a bare slab.
-            if (!fields && here.PathDistance < 18)
+            if (!fields && here.PathDistance < 12)
             {
-                for (int t = 0; t < 3; t++)
+                for (int t = 0; t < 2; t++)
                 {
                     TerrainPoint p;
                     Vector3 at = Spot(rng, i, j, out p);
                     if (p.PathDistance < 2.3 || p.Wet || p.WaterDistance < 1.2) continue;
                     float slope = SlopeAt(at);
-                    if (slope < 0.3f || rng.NextDouble() > 0.55) continue;
+                    if (slope < 0.3f || rng.NextDouble() > 0.45) continue;
                     Color32 leaf = MeshBuilder.Shade(MeshBuilder.Mix(FernBank, JungleLight, (float)rng.NextDouble()), 0.9f + (float)rng.NextDouble() * 0.3f);
-                    Rosette(small, at + Vector3.up * 0.05f, 0.7f + (float)rng.NextDouble() * 0.7f, 7, 0.4f, leaf, rng);
+                    Rosette(small, at + Vector3.up * 0.05f, 0.8f + (float)rng.NextDouble() * 0.7f, 5, 0.4f, leaf, rng);
                 }
             }
 
