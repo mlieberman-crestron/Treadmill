@@ -498,7 +498,12 @@ namespace Treadmill.App.UI
                     : app.TargetInclinePercent.ToString("0.0") + "% once the belt runs";
                 inclineNoteColor = Accent;
             }
-            else if (inc.IsDriving) inclineNote = "trail " + app.Route.GradePercentAt(s.DistanceM).ToString("0") + "%";
+            else if (inc.IsDriving)
+            {
+                // A treadmill deck cannot tilt down: say so, instead of showing a grade the walker cannot feel.
+                double trail = app.Route.GradePercentAt(s.DistanceM);
+                inclineNote = trail <= -1.0 ? "downhill, deck level" : "trail " + trail.ToString("0") + "%";
+            }
 
             Tile(new Rect(24, by, tw, bandH), "SPEED", Units.Speed(app.DisplaySpeedKmh, imp), Units.SpeedUnit(imp),
                 PaceLevels.Name(app.Cue.CurrentBand) + " " + Units.Speed(app.Cue.CurrentMinKmh, imp) + "–" + Units.Speed(app.Cue.CurrentMaxKmh, imp), BandColors[(int)app.Cue.CurrentBand]);
@@ -549,7 +554,7 @@ namespace Treadmill.App.UI
                     break;
                 default:
                     title = "Good pace";
-                    detail = band + " · hold " + range;
+                    detail = (cue.Interval ? cue.SegmentName : band) + " · hold " + range;
                     color = Good;
                     break;
             }

@@ -83,7 +83,15 @@ namespace Treadmill.Core.Workout
         /// <summary>For Upcoming: metres until the change.</summary>
         public double InMetres;
 
+        /// <summary>The trail segment's name, or the interval's ("Downhill push 2 of 3", "Recovery").</summary>
         public string SegmentName;
+
+        /// <summary>The stretch you are on is part of a downhill interval set; Recovery is its easy half.</summary>
+        public bool Interval;
+        public bool Recovery;
+
+        /// <summary>The trail is going down here, so the deck is level.</summary>
+        public bool Downhill;
     }
 
     /// <summary>
@@ -94,18 +102,22 @@ namespace Treadmill.Core.Workout
     {
         /// <summary>Slack either side of a band, to absorb the treadmill's rounding.</summary>
         public const double ToleranceKmh = 0.1;
-        public const double HeadsUpM = 90;
+        public const double HeadsUpM = PacePlan.HeadsUpM;
 
         public static PaceCue CueFor(RouteProfile route, double distanceM, double speedKmh, int level)
         {
-            int index = route.SegmentIndexAt(distanceM);
-            RouteSegment seg = route.Segments[index];
+            PacePlan plan = route.Pace;
+            int index = plan.IndexAt(distanceM);
+            PaceStretch now = plan.Stretches[index];
             var cue = new PaceCue
             {
-                Band = seg.Band,
-                MinKmh = PaceLevels.MinKmh(level, seg.Band),
-                MaxKmh = PaceLevels.MaxKmh(level, seg.Band),
-                SegmentName = seg.Name,
+                Band = now.Band,
+                MinKmh = PaceLevels.MinKmh(level, now.Band),
+                MaxKmh = PaceLevels.MaxKmh(level, now.Band),
+                SegmentName = now.Name,
+                Interval = now.Interval,
+                Recovery = now.Recovery,
+                Downhill = route.GradePercentAt(distanceM) <= -1.0,
             };
             cue.CurrentBand = cue.Band;
             cue.CurrentMinKmh = cue.MinKmh;
@@ -117,11 +129,11 @@ namespace Treadmill.Core.Workout
                 return cue;
             }
 
-            if (index + 1 < route.Segments.Count)
+            if (index + 1 < plan.Stretches.Count)
             {
-                RouteSegment next = route.Segments[index + 1];
-                double toNext = seg.EndM - distanceM;
-                if (toNext <= HeadsUpM && next.Band != seg.Band)
+                PaceStretch next = plan.Stretches[index + 1];
+                double toNext = now.EndM - distanceM;
+                if (toNext <= plan.HeadsUpBeforeEndOf(index) && next.Band != now.Band)
                 {
                     cue.Kind = PaceCueKind.Upcoming;
                     cue.Band = next.Band;

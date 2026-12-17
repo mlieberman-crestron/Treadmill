@@ -21,7 +21,7 @@ A real trail is three things taken from open data, sampled every 5 m along the p
    read at 15, 35, 60 and 90 m left and right of the path. The app builds its land
    from these, so the cliffs, gulches, valley floor and shoreline are the real ones.
 
-The treadmill cannot tilt downhill, so descents are walked at 0 %.
+The treadmill cannot tilt downhill, so descents are walked at 0 %. To keep them from being a dull flat walk, every descent of 120 m or more becomes interval training (`PacePlan`): push the pace for about 120 m, recover for about 80 m, and again. The last 150 m of a route is always a cool-down.
 
 ### Adding one
 
