@@ -1072,7 +1072,8 @@ namespace Treadmill.App.UI
         {
             var sim = app.Simulator;
             bool imp = app.Imperial;
-            float w = 300, h = 300, x = width - 24 - w, y = 230;
+            bool hiking = app.Screen == AppScreen.Hiking;
+            float w = 300, h = hiking ? 360 : 300, x = width - 24 - w, y = 230;
             if (app.Screen == AppScreen.Menu) y = 24;
             Box(new Rect(x, y, w, h), new Color(0.1f, 0.16f, 0.26f, 0.9f));
             Text(new Rect(x + 16, y + 8, w - 32, 28), "SIMULATED CONSOLE", 16, Muted, TextAnchor.MiddleLeft, true);
@@ -1089,6 +1090,13 @@ namespace Treadmill.App.UI
 
             if (Button(new Rect(x + 16, y + 238, w - 32, 50), "Fast forward ×" + app.FastForward, app.FastForward > 1 ? Accent : new Color(0.25f, 0.32f, 0.42f), 20))
                 app.FastForward = app.FastForward == 1 ? 5 : app.FastForward == 5 ? 20 : 1;
+
+            // Testing aid: skip to just before the next stage of the hike, or back one.
+            if (hiking)
+            {
+                if (Button(new Rect(x + 16, y + 298, 130, 50), "< Stage", new Color(0.25f, 0.32f, 0.42f), 20)) app.JumpStage(-1);
+                if (Button(new Rect(x + 154, y + 298, 130, 50), "Stage >", new Color(0.25f, 0.32f, 0.42f), 20)) app.JumpStage(1);
+            }
         }
 
         void DrawLog()
@@ -1121,6 +1129,8 @@ namespace Treadmill.App.UI
             if (e.keyCode == KeyCode.UpArrow) NudgeSimSpeed(1);
             else if (e.keyCode == KeyCode.DownArrow) NudgeSimSpeed(-1);
             else if (e.keyCode == KeyCode.Space) sim.UserSetSpeed(sim.UserSpeedKmh > 0 ? 0 : StartSpeedKmh());
+            else if (e.keyCode == KeyCode.RightArrow) app.JumpStage(1);
+            else if (e.keyCode == KeyCode.LeftArrow) app.JumpStage(-1);
             else return;
             e.Use();
         }
