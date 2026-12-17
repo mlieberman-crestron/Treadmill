@@ -36,6 +36,45 @@ namespace Treadmill.Core.Workout
             Route = route;
         }
 
+        /// <summary>Set once the hike was moved along by hand (testing), so its distance is not what was walked.</summary>
+        public bool Jumped { get; private set; }
+
+        /// <summary>
+        /// Testing aid: puts the walker at another place on the route. Time, climb and energy
+        /// stay as they are. The very end is out of reach, so a jump never finishes the hike.
+        /// </summary>
+        public void JumpTo(double distanceM)
+        {
+            if (Finished) return;
+            DistanceM = Math.Max(0, Math.Min(Route.LengthM - 5, distanceM));
+            Jumped = true;
+        }
+
+        /// <summary>
+        /// Where a jump of one stage lands: a little before the start of the next pace stretch
+        /// (or the one before), so the heads-up and the change of pace are seen on arrival.
+        /// </summary>
+        public double StageJumpTarget(int direction, double runUpM = 25)
+        {
+            var stretches = Route.Pace.Stretches;
+            if (direction > 0)
+            {
+                foreach (PaceStretch s in stretches)
+                {
+                    double land = s.StartM - Math.Min(runUpM, s.StartM);
+                    if (land > DistanceM + 1) return land;
+                }
+                // Past the last stage: the final steps before the end.
+                return Math.Max(DistanceM, Route.LengthM - runUpM);
+            }
+            for (int i = stretches.Count - 1; i >= 0; i--)
+            {
+                double land = stretches[i].StartM - Math.Min(runUpM, stretches[i].StartM);
+                if (land < DistanceM - 12) return land;
+            }
+            return 0;
+        }
+
         public double Progress { get { return Math.Min(1, DistanceM / Route.LengthM); } }
         public double RemainingM { get { return Math.Max(0, Route.LengthM - DistanceM); } }
         public double TrailElevationM { get { return Route.StartElevationM + Route.ElevationGainAt(DistanceM); } }

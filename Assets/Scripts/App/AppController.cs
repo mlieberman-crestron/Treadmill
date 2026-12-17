@@ -157,6 +157,18 @@ namespace Treadmill.App
             Use(new IosBleTransport(TreadmillNameHint));
         }
 
+        /// <summary>
+        /// Simulator only: skips to just before the next stage of the hike (or back to the one before),
+        /// so any part of a trail can be tested without walking to it. Never offered on a real treadmill,
+        /// where a jump would swing the deck.
+        /// </summary>
+        public void JumpStage(int direction)
+        {
+            if (Simulator == null || Screen != AppScreen.Hiking || Session == null || Session.Finished) return;
+            Session.JumpTo(Session.StageJumpTarget(direction));
+            rig.Snap();
+        }
+
         public void ConnectSimulator()
         {
             Simulator = new SimulatedFtmsDevice();

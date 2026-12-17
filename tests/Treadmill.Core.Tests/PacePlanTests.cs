@@ -97,5 +97,36 @@ namespace Treadmill.Core.Tests
             Assert.That(resting.Kind, Is.EqualTo(PaceCueKind.OnPace));
             Assert.IsTrue(resting.Recovery);
         }
+    
+        [Test]
+        public void Stage_jumps_visit_every_stage_and_come_back()
+        {
+            RouteProfile route = RouteLibrary.Kalalau();
+            var session = new WorkoutSession(route);
+            var stretches = route.Pace.Stretches;
+            // Forward: one press per stage after the first, each landing 25 m before the stage starts.
+            for (int i = 1; i < stretches.Count; i++)
+            {
+                session.JumpTo(session.StageJumpTarget(1));
+                Assert.That(session.DistanceM, Is.EqualTo(stretches[i].StartM - 25).Within(1e-6));
+                Assert.That(PaceCoach.CueFor(route, session.DistanceM, 4, 3).SegmentName, Is.Not.Empty);
+            }
+            // One more goes to the last steps, and never ends the hike.
+            session.JumpTo(session.StageJumpTarget(1));
+            Assert.That(session.DistanceM, Is.EqualTo(route.LengthM - 25).Within(1e-6));
+            session.JumpTo(session.StageJumpTarget(1));
+            Assert.IsFalse(session.Finished);
+            Assert.IsTrue(session.Jumped);
+            // Back: each press moves back, down to the start.
+            int presses = 0;
+            while (session.DistanceM > 0 && presses++ < 100)
+            {
+                double before = session.DistanceM;
+                session.JumpTo(session.StageJumpTarget(-1));
+                Assert.That(session.DistanceM, Is.LessThan(before));
+            }
+            Assert.That(session.DistanceM, Is.EqualTo(0));
+            Assert.That(presses, Is.InRange(stretches.Count - 1, stretches.Count + 1));
+        }
     }
 }
