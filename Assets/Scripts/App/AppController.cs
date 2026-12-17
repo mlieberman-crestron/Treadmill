@@ -361,7 +361,8 @@ namespace Treadmill.App
         /// <summary>Adds the hike that just ended to the active hiker's history, unless it was too short to count.</summary>
         void SaveHike()
         {
-            if (!HikeRecord.WorthKeeping(Session)) return;
+            // A hike moved along by the simulator's stage jump has a made-up distance: not kept.
+            if (Session.Jumped || !HikeRecord.WorthKeeping(Session)) return;
             HikeRecord record = HikeRecord.From(Session, hikeStartedLocal, PaceLevel, Incline.DifficultyScale);
             LastWasBest = ProfileStats.IsNewBest(User.Hikes, record);
             User.Hikes.Add(record);

@@ -611,7 +611,7 @@ namespace Treadmill.App.UI
             // Where the hike went: the active hiker's history, and whether it beat their best.
             string saved;
             Color savedColor = Muted;
-            if (app.LastSaved == null) saved = "Not saved: hikes under a minute are not kept";
+            if (app.LastSaved == null) saved = app.Session.Jumped ? "Not saved: test hike (stages were skipped)" : "Not saved: hikes under a minute are not kept";
             else if (app.LastWasBest)
             {
                 saved = "New best time on this trail for " + app.User.Name + "!  Saved to " + app.User.Name + "'s hikes";
