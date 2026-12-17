@@ -211,6 +211,11 @@ namespace Treadmill.Core.Routes
             for (int i = 0; i < elevation.Length; i++) MaxGainM = Math.Max(MaxGainM, elevation[i]);
         }
 
+        PacePlan pace;
+
+        /// <summary>The pace to walk at along the route, with downhills turned into intervals.</summary>
+        public PacePlan Pace { get { return pace ?? (pace = new PacePlan(this)); } }
+
         public RouteSegment SegmentAt(double distanceM)
         {
             return Segments[SegmentIndexAt(distanceM)];
@@ -258,7 +263,8 @@ namespace Treadmill.Core.Routes
         /// The first two miles of the Kalalau Trail on Kaua'i's Na Pali coast, from real map data:
         /// a flat boardwalk through the taro fields from the car park to Ke'e Beach, then up the
         /// sea cliffs to about 500 ft, in and out of the gulches, and down to Hanakapi'ai Stream
-        /// and its beach. The treadmill cannot tilt downhill, so the descents are walked level.
+        /// and its beach. The treadmill cannot tilt downhill, so the descents are walked level,
+        /// as push-and-recover intervals (see <see cref="PacePlan"/>).
         /// </summary>
         public static RouteProfile Kalalau()
         {

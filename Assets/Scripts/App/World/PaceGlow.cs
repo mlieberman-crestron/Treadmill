@@ -23,7 +23,7 @@ namespace Treadmill.App.World
 
         sealed class Stretch
         {
-            public float ChangeM;
+            public float ChangeM, LeadM;
             public GameObject Go;
             public Material Material;
         }
@@ -32,27 +32,29 @@ namespace Treadmill.App.World
 
         public PaceGlow(RouteGeometry geo, Transform root, Shader shader)
         {
-            var segments = geo.Route.Segments;
-            for (int i = 0; i + 1 < segments.Count; i++)
+            PacePlan plan = geo.Route.Pace;
+            var stretches2 = plan.Stretches;
+            for (int i = 0; i + 1 < stretches2.Count; i++)
             {
-                if (segments[i + 1].Band == segments[i].Band) continue;
-                float change = (float)segments[i].EndM;
+                if (stretches2[i + 1].Band == stretches2[i].Band) continue;
+                float change = (float)stretches2[i].EndM;
+                float lead = (float)plan.HeadsUpBeforeEndOf(i);
                 // Stronger than the on-screen colour, so it still reads as that colour over brown dirt in daylight.
-                Color.RGBToHSV(BandColors[(int)segments[i + 1].Band], out float hue, out float sat, out float val);
+                Color.RGBToHSV(BandColors[(int)stretches2[i + 1].Band], out float hue, out float sat, out float val);
                 Color color = Color.HSVToRGB(hue, Mathf.Min(1f, sat * 1.5f + 0.15f), 1f);
                 var material = new Material(shader);
                 material.SetFloat("_Intensity", 0f);
-                GameObject go = Build(geo, change, color).ToGameObject("Pace glow " + Mathf.RoundToInt(change), root, material, false);
+                GameObject go = Build(geo, change, lead, color).ToGameObject("Pace glow " + Mathf.RoundToInt(change), root, material, false);
                 go.SetActive(false);
-                stretches.Add(new Stretch { ChangeM = change, Go = go, Material = material });
+                stretches.Add(new Stretch { ChangeM = change, LeadM = lead, Go = go, Material = material });
             }
         }
 
-        static MeshBuilder Build(RouteGeometry geo, float change, Color color)
+        static MeshBuilder Build(RouteGeometry geo, float change, float lead, Color color)
         {
             var m = new MeshBuilder();
-            float from = change - (float)PaceCoach.HeadsUpM;
-            float to = change + AfterM;
+            float from = change - lead;
+            float to = change + Mathf.Min(AfterM, lead * 0.5f);
             const float Step = 1f;
             const float Half = RouteGeometry.PathHalfWidth;
             for (float d = from; d < to; d += Step)
@@ -99,13 +101,13 @@ namespace Treadmill.App.World
                 Stretch s = stretches[i];
                 float before = s.ChangeM - distanceM;
                 // Fully lit from the heads-up distance; visible a little earlier as it comes into view.
-                float lead = (float)PaceCoach.HeadsUpM;
+                float lead = s.LeadM, early = Mathf.Min(50f, lead), after = Mathf.Min(AfterM, lead * 0.5f);
                 float intensity = 0;
-                if (hiking && before < lead + 50f && before > -AfterM)
+                if (hiking && before < lead + early && before > -after)
                 {
-                    intensity = before > lead ? Mathf.InverseLerp(lead + 50f, lead, before)
+                    intensity = before > lead ? Mathf.InverseLerp(lead + early, lead, before)
                         : before >= 0 ? 1f
-                        : Mathf.InverseLerp(-AfterM, -AfterM * 0.4f, before);
+                        : Mathf.InverseLerp(-after, -after * 0.4f, before);
                 }
                 bool on = intensity > 0.001f;
                 if (s.Go.activeSelf != on) s.Go.SetActive(on);
