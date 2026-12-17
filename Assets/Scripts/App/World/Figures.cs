@@ -142,6 +142,8 @@ namespace Treadmill.App.World
             Fox,
             Rabbit,
             Squirrel,
+            Goat,
+            Chicken,
         }
 
         public sealed class AnimalModel
@@ -170,6 +172,20 @@ namespace Treadmill.App.World
                 case AnimalKind.Rabbit:
                     len = 0.4f; tall = 0.24f; wide = 0.22f; leg = 0.13f; neck = 0.08f; head = 0.17f; ear = 0.2f; tail = 0.08f; tailLift = 50f;
                     coat = C(150, 132, 112); belly = C(206, 196, 180); tailTip = C(248, 246, 240);
+                    break;
+                case AnimalKind.Goat:
+                {
+                    // The wild goats of the sea cliffs: white, brown or black, no two alike.
+                    len = 0.85f; tall = 0.4f; wide = 0.32f; leg = 0.5f; neck = 0.3f; head = 0.24f; ear = 0.1f; tail = 0.1f; tailLift = 60f;
+                    double pick = rng.NextDouble();
+                    coat = pick < 0.4 ? C(232, 228, 218) : pick < 0.75 ? C(124, 86, 58) : C(52, 48, 46);
+                    belly = MeshBuilder.Shade(coat, 1.12f); tailTip = coat;
+                    break;
+                }
+                case AnimalKind.Chicken:
+                    // Kaua'i's wild chickens are everywhere, the trail included.
+                    len = 0.3f; tall = 0.2f; wide = 0.17f; leg = 0.15f; neck = 0.13f; head = 0.08f; ear = 0.05f; tail = 0.22f; tailLift = 62f;
+                    coat = rng.NextDouble() < 0.5 ? C(176, 84, 36) : C(92, 60, 40); belly = C(58, 48, 42); tailTip = C(28, 52, 46);
                     break;
                 default:
                     len = 0.26f; tall = 0.13f; wide = 0.12f; leg = 0.07f; neck = 0.05f; head = 0.11f; ear = 0.05f; tail = 0.3f; tailLift = 70f;
@@ -220,11 +236,21 @@ namespace Treadmill.App.World
             for (int i = 0; i < 4; i++)
             {
                 float sx = (i % 2 == 0 ? -1 : 1) * wide * 0.32f;
-                float sz = (i < 2 ? 1 : -1) * len * 0.38f;
+                float sz = kind == AnimalKind.Chicken ? 0 : (i < 2 ? 1 : -1) * len * 0.38f;
                 float thick = Mathf.Max(0.03f, wide * 0.2f);
                 a.Legs[i] = Part(a.Root, "Leg " + i, new Vector3(sx, leg, sz), material, m =>
                 {
                     m.Box(new Vector3(0, -leg * 0.5f, 0), new Vector3(thick, leg, thick), MeshBuilder.Shade(coat, 0.86f));
+                });
+            }
+            if (kind == AnimalKind.Chicken)
+            {
+                // Two legs, not four, and a red comb.
+                a.Legs[2].localScale = Vector3.zero;
+                a.Legs[3].localScale = Vector3.zero;
+                Part(a.Neck, "Comb", new Vector3(0, neck + head * 0.75f, head * 0.45f), material, m =>
+                {
+                    m.Box(Vector3.zero, new Vector3(0.015f, 0.05f, 0.07f), C(214, 40, 40));
                 });
             }
             return a;

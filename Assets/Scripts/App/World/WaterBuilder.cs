@@ -34,6 +34,50 @@ namespace Treadmill.App.World
                 foreach (StreamCrossing crossing in terrain.Streams[i].Crossings) BuildBridge(crossing);
             }
             if (terrain.Lake != null) BuildLake(terrain.Lake);
+            if (terrain.HasSea) BuildSea();
+        }
+
+        /// <summary>
+        /// The sea: one flat sheet on the seaward side of the whole path, reaching to the
+        /// horizon. Where there is land it lies hidden underneath, so the shore is simply
+        /// wherever the land dips below it.
+        /// </summary>
+        void BuildSea()
+        {
+            RouteMap map = geo.Route.Map;
+            float bearing = (float)map.OceanBearingDeg * Mathf.Deg2Rad;
+            Vector3 toSea = new Vector3(Mathf.Sin(bearing), 0, Mathf.Cos(bearing));
+            const float Far = 7000f;
+            float y = geo.SeaLevel;
+            float first = geo.MinDistance, last = (float)geo.Route.LengthM - 10f;
+            Vector3 start = geo.PointAt(first), end = geo.PointAt(last);
+            // Along the coast, in the direction of walking.
+            Vector3 along = new Vector3(toSea.z, 0, -toSea.x);
+            if (Vector3.Dot(along, end - start) < 0) along = -along;
+
+            var line = new System.Collections.Generic.List<Vector3>();
+            line.Add(Flat(start - along * Far, y));
+            for (float d = first; d < last; d += 10f) line.Add(Flat(geo.PointAt(d), y));
+            line.Add(Flat(end, y));
+            line.Add(Flat(end + along * Far, y));
+
+            var m = new MeshBuilder();
+            Color32 none = new Color32(255, 255, 255, 255);
+            for (int i = 0; i + 1 < line.Count; i++)
+            {
+                Vector3 a = line[i], b = line[i + 1];
+                m.TriColors(a, b, b + toSea * Far, none, none, none);
+                m.TriColors(a, b + toSea * Far, a + toSea * Far, none, none, none);
+            }
+            var material = new Material(Resources.Load<Shader>("Shaders/TrailOcean"));
+            material.SetColor("_Haze", TrailWorld.HorizonColor);
+            GameObject sea = m.ToGameObject("Sea", root, material, false);
+            sea.GetComponent<MeshRenderer>().receiveShadows = false;
+        }
+
+        static Vector3 Flat(Vector3 p, float y)
+        {
+            return new Vector3(p.x, y, p.z);
         }
 
         void BuildStream(TrailStream stream, int index)
@@ -102,8 +146,40 @@ namespace Treadmill.App.World
             return new Vector2(p.x * 0.6f, p.z * 0.6f);
         }
 
+        /// <summary>A real jungle trail has no footbridges: the stream is crossed on a line of boulders.</summary>
+        void BuildStones(StreamCrossing crossing)
+        {
+            var m = new MeshBuilder();
+            float from = (float)(crossing.RouteM - crossing.LengthM * 0.5), to = (float)(crossing.RouteM + crossing.LengthM * 0.5);
+            var rng = new System.Random((int)crossing.RouteM);
+            int k = 0;
+            for (float d = from; d < to; d += 0.82f, k++)
+            {
+                Vector3 c = geo.PointAt(d) + geo.RightAt(d) * ((k % 2 == 0 ? -0.28f : 0.28f) + ((float)rng.NextDouble() - 0.5f) * 0.2f);
+                float wide = 0.5f + (float)rng.NextDouble() * 0.18f;
+                Color32 grey = MeshBuilder.Shade(new Color32(122, 120, 116, 255), 0.82f + (float)rng.NextDouble() * 0.3f);
+                // Tall enough to stand on the stream bed with its top at walking height.
+                m.Blob(c + Vector3.down * 0.56f, new Vector3(wide, 0.6f, wide * 0.9f), grey, rng, 0.1f);
+            }
+            // Bigger boulders up and down stream of the crossing.
+            for (int b = 0; b < 7; b++)
+            {
+                float d = Mathf.Lerp(from, to, (float)rng.NextDouble());
+                float side = (rng.NextDouble() < 0.5 ? -1f : 1f) * (2f + (float)rng.NextDouble() * 2.5f);
+                Vector3 c = geo.PointAt(d) + geo.RightAt(d) * side;
+                float size = 0.6f + (float)rng.NextDouble() * 0.7f;
+                m.Rock(c + Vector3.down * 0.55f, size, MeshBuilder.Shade(new Color32(110, 108, 104, 255), 0.8f + (float)rng.NextDouble() * 0.3f), rng);
+            }
+            m.ToGameObject("Stepping stones " + Mathf.RoundToInt((float)crossing.RouteM), root, lit);
+        }
+
         void BuildBridge(StreamCrossing crossing)
         {
+            if (geo.Coast)
+            {
+                BuildStones(crossing);
+                return;
+            }
             var m = new MeshBuilder();
             float from = (float)(crossing.RouteM - crossing.LengthM * 0.5), to = (float)(crossing.RouteM + crossing.LengthM * 0.5);
             const float PlankM = 0.4f;

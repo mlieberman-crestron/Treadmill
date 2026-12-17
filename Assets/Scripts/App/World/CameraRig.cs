@@ -7,7 +7,7 @@ namespace Treadmill.App.World
     {
         const float EyeHeight = 1.65f;
         readonly Camera camera;
-        readonly RouteGeometry geo;
+        RouteGeometry geo;
         float stride;
         bool placed;
 
@@ -25,6 +25,13 @@ namespace Treadmill.App.World
             camera.allowMSAA = true;
             go.tag = "MainCamera";
             go.AddComponent<AudioListener>();
+        }
+
+        /// <summary>Moves the walker to another route's trail.</summary>
+        public void Retarget(RouteGeometry geometry)
+        {
+            geo = geometry;
+            placed = false;
         }
 
         public Vector3 Position { get { return camera.transform.position; } }

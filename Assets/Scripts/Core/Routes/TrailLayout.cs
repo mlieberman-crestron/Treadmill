@@ -16,6 +16,9 @@ namespace Treadmill.Core.Routes
     {
         public const double LeadInM = 80;
         public const double RunOutM = 140;
+
+        /// <summary>A real trail that ends at the water needs only a short run past its end.</summary>
+        public const double MapRunOutM = 45;
         public const double StepM = 1.0;
 
         /// <summary>Segments at least this steep are climbed in switchbacks.</summary>
@@ -46,18 +49,29 @@ namespace Treadmill.Core.Routes
         public RouteProfile Route { get { return route; } }
         public IList<Zone> Zones { get { return zones; } }
         public double MinDistance { get { return -LeadInM; } }
-        public double MaxDistance { get { return route.LengthM + RunOutM; } }
+        public double MaxDistance { get { return route.LengthM + RunOut; } }
+
+        /// <summary>How far the land carries on past the end of the route.</summary>
+        public double RunOut { get { return route.Map != null ? MapRunOutM : RunOutM; } }
+
+        /// <summary>True where the path follows a real trail's line instead of an invented one.</summary>
+        public bool FromMap { get { return route.Map != null; } }
         public int SampleCount { get { return xs.Length; } }
 
         public TrailLayout(RouteProfile route)
         {
             this.route = route;
-            FindZones();
+            if (route.Map == null) FindZones();
 
-            int n = (int)Math.Ceiling((LeadInM + route.LengthM + RunOutM) / StepM) + 2;
+            int n = (int)Math.Ceiling((LeadInM + route.LengthM + RunOut) / StepM) + 2;
             xs = new double[n];
             zs = new double[n];
             headings = new double[n];
+            if (route.Map != null)
+            {
+                FollowMap(n);
+                return;
+            }
             double x = 0, z = 0;
             for (int i = 0; i < n; i++)
             {
@@ -71,6 +85,81 @@ namespace Treadmill.Core.Routes
                 x += Math.Sin(hm) * StepM;
                 z += Math.Cos(hm) * StepM;
             }
+        }
+
+        /// <summary>Lays the path along the real trail's line, running straight on before the start and past the end.</summary>
+        void FollowMap(int n)
+        {
+            RouteMap map = route.Map;
+            int last = map.X.Length - 1;
+            double length = last * map.StepM;
+            // The curve through the map's samples, measured finely, so that a metre walked
+            // is a metre along it even round the tight bends.
+            const int Fine = 20;
+            int count = last * Fine + 1;
+            var fx = new double[count];
+            var fz = new double[count];
+            var arc = new double[count];
+            for (int j = 0; j < count; j++)
+            {
+                int k = Math.Min(last - 1, j / Fine);
+                double t = (j - k * Fine) / (double)Fine;
+                fx[j] = Spline(map.X, k, t);
+                fz[j] = Spline(map.Z, k, t);
+                if (j > 0) arc[j] = arc[j - 1] + Math.Sqrt((fx[j] - fx[j - 1]) * (fx[j] - fx[j - 1]) + (fz[j] - fz[j - 1]) * (fz[j] - fz[j - 1]));
+            }
+            double stretch = arc[count - 1] / length;
+            int at = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double d = -LeadInM + i * StepM;
+                double x, z;
+                if (d <= 0)
+                {
+                    double tx = fx[Fine] - fx[0], tz = fz[Fine] - fz[0];
+                    double tl = Math.Sqrt(tx * tx + tz * tz);
+                    x = fx[0] + tx / tl * d;
+                    z = fz[0] + tz / tl * d;
+                }
+                else if (d >= length)
+                {
+                    double tx = fx[count - 1] - fx[count - 1 - Fine], tz = fz[count - 1] - fz[count - 1 - Fine];
+                    double tl = Math.Sqrt(tx * tx + tz * tz);
+                    x = fx[count - 1] + tx / tl * (d - length);
+                    z = fz[count - 1] + tz / tl * (d - length);
+                }
+                else
+                {
+                    double want = d * stretch;
+                    while (at < count - 2 && arc[at + 1] < want) at++;
+                    double t = (want - arc[at]) / Math.Max(1e-9, arc[at + 1] - arc[at]);
+                    x = fx[at] + (fx[at + 1] - fx[at]) * t;
+                    z = fz[at] + (fz[at + 1] - fz[at]) * t;
+                }
+                xs[i] = x;
+                zs[i] = z;
+            }
+            // Headings from the line itself, kept continuous so they can be blended between samples.
+            double prev = 0;
+            for (int i = 0; i < n; i++)
+            {
+                int a = Math.Max(0, i - 2), b = Math.Min(n - 1, i + 2);
+                double h = Math.Atan2(xs[b] - xs[a], zs[b] - zs[a]);
+                if (i > 0)
+                {
+                    while (h - prev > Math.PI) h -= 2 * Math.PI;
+                    while (h - prev < -Math.PI) h += 2 * Math.PI;
+                }
+                headings[i] = h;
+                prev = h;
+            }
+        }
+
+        /// <summary>A smooth curve through evenly spaced values (Catmull-Rom), between value k and k + 1.</summary>
+        static double Spline(float[] v, int k, double t)
+        {
+            double p0 = v[Math.Max(0, k - 1)], p1 = v[k], p2 = v[k + 1], p3 = v[Math.Min(v.Length - 1, k + 2)];
+            return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
         }
 
         public double DistanceOfSample(int i)

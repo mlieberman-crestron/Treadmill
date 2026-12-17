@@ -17,6 +17,7 @@ namespace Treadmill.App.Audio
         readonly AudioSource wind, water, birdsLeft, birdsRight;
         readonly AudioClip[] chirps;
         readonly System.Random rng = new System.Random();
+        readonly GameObject holder;
         float nextChirp = 2f;
         float level;
 
@@ -26,6 +27,7 @@ namespace Treadmill.App.Audio
         {
             this.geo = geo;
             var go = new GameObject("Ambience");
+            holder = go;
             go.transform.SetParent(parent, false);
             wind = Source(go, WindLoop(), true, 0);
             water = Source(go, WaterLoop(), true, 0);
@@ -33,6 +35,12 @@ namespace Treadmill.App.Audio
             birdsRight = Source(go, null, false, 0.6f);
             chirps = new[] { Tweets(3, 3600, 4300, 0.07f, 0.05f), Sweep(2600, 4800, 0.16f), Trill(4000, 4700, 12, 0.03f), TwoTone(4300, 3400), Tweets(5, 5200, 5000, 0.04f, 0.03f), Sweep(5200, 3300, 0.2f), Warble() };
             Enabled = PlayerPrefs.GetInt("sound", 1) != 0;
+        }
+
+        /// <summary>Stops and removes the sounds, ready for another route's.</summary>
+        public void Dispose()
+        {
+            Object.Destroy(holder);
         }
 
         public void SetEnabled(bool on)
@@ -71,6 +79,12 @@ namespace Treadmill.App.Audio
             float alt = geo.Altitude(userD);
             // More wind the higher you climb; more birds the lower you are.
             wind.volume = Master * level * Mathf.Lerp(0.22f, 0.6f, alt);
+            if (geo.Coast)
+            {
+                // By the sea the hush comes and goes: surf rolling in every eight or nine seconds.
+                float wave = 0.5f + 0.5f * Mathf.Sin(Time.time * 0.72f);
+                wind.volume = Master * level * (0.22f + 0.42f * wave * wave);
+            }
             water.volume = Master * level * WaterNearness(userD) * 0.85f;
 
             nextChirp -= dt;

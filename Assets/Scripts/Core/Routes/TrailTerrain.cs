@@ -117,6 +117,9 @@ namespace Treadmill.Core.Routes
         readonly TrailLayout layout;
         readonly int n;
         readonly double[] px, pz, pe, dirx, dirz, grade, crossx, crossz, summit;
+        // Real trails only: the land's height relative to the path at set distances left and right of it.
+        readonly float[] sideAt, sideHeight;
+        readonly int sideCount;
         // Path samples by map cell. Far from the path the land only needs every 4th or 12th sample.
         static readonly int[] Strides = { 1, 4, 12 };
         readonly Dictionary<long, List<int>>[] cellsByStride = new Dictionary<long, List<int>>[3];
@@ -126,6 +129,12 @@ namespace Treadmill.Core.Routes
         public TrailLayout Layout { get { return layout; } }
         public IList<TrailStream> Streams { get { return streams; } }
         public TrailLake Lake { get; private set; }
+
+        /// <summary>True where the route runs beside the sea.</summary>
+        public bool HasSea { get; private set; }
+
+        /// <summary>Height of the sea's surface, on the same scale as every other height here (0 is the trailhead).</summary>
+        public double SeaLevel { get; private set; }
 
         public double MinX { get; private set; }
         public double MaxX { get; private set; }
@@ -146,6 +155,32 @@ namespace Treadmill.Core.Routes
             crossx = new double[n];
             crossz = new double[n];
             summit = new double[n];
+            RouteMap map = route.Map;
+            if (map != null)
+            {
+                // The path itself is one more known spot: level with itself.
+                sideCount = map.CrossOffsetsM.Length + 1;
+                sideAt = new float[sideCount];
+                int zeroAt = 0;
+                while (zeroAt < map.CrossOffsetsM.Length && map.CrossOffsetsM[zeroAt] < 0) zeroAt++;
+                for (int k = 0; k < sideCount; k++) sideAt[k] = k < zeroAt ? map.CrossOffsetsM[k] : k == zeroAt ? 0 : map.CrossOffsetsM[k - 1];
+                sideHeight = new float[n * sideCount];
+                int rows = map.X.Length, per = map.CrossOffsetsM.Length;
+                for (int i = 0; i < n; i++)
+                {
+                    double f = Math.Max(0, Math.Min(rows - 1, layout.DistanceOfSample(i) / map.StepM));
+                    int r0 = Math.Min(rows - 2, (int)f);
+                    double t = f - r0;
+                    for (int k = 0; k < sideCount; k++)
+                    {
+                        if (k == zeroAt) continue;
+                        int c = k < zeroAt ? k : k - 1;
+                        sideHeight[i * sideCount + k] = (float)(map.CrossM[r0 * per + c] * (1 - t) + map.CrossM[(r0 + 1) * per + c] * t);
+                    }
+                }
+                HasSea = map.HasOcean;
+                SeaLevel = -route.StartElevationM;
+            }
             MinX = MinZ = double.MaxValue;
             MaxX = MaxZ = double.MinValue;
 
@@ -165,7 +200,8 @@ namespace Treadmill.Core.Routes
                 // with a slow sideways lean that comes and goes.
                 TrailLayout.Zone zone;
                 double w = layout.ZoneWeightAt(d, out zone);
-                double past = Smooth((d - (route.LengthM - 70)) / 80.0);
+                // Only an invented mountain has a summit that falls away on every side.
+                double past = map != null ? 0 : Smooth((d - (route.LengthM - 70)) / 80.0);
                 summit[i] = past;
                 double north = 0.3 * (1 - past) - 0.3 * past;
                 double lean = 0.12 * Math.Sin(d / 230.0);
@@ -210,6 +246,13 @@ namespace Treadmill.Core.Routes
         public double PathHeight(double d)
         {
             double e = layout.ElevationAt(d);
+            if (layout.FromMap)
+            {
+                // A real trail that ends on a beach: the sand runs gently on down into the sea.
+                double beyond = d - (layout.Route.LengthM + 4);
+                if (beyond > 0 && HasSea) e -= beyond * 0.09;
+                return e;
+            }
             double over = d - (layout.Route.LengthM + 12);
             if (over > 0) e -= Math.Min(over * 0.3, over * over * 0.012);
             return e;
@@ -298,6 +341,12 @@ namespace Treadmill.Core.Routes
             double top = summit[ni];
             double rough = TerrainNoise.Signed(x * 0.028 + 500, z * 0.028 + 500) * Math.Min(t * 0.22, 8)
                 + TerrainNoise.Signed(x * 0.11 + 90, z * 0.11 + 90) * Math.Min(t * 0.2, 1.4);
+            if (sideHeight != null)
+            {
+                // The real land already has its own shape; add only a little, and none to the sea bed.
+                rough *= 0.45;
+                if (HasSea) rough *= Math.Max(0, Math.Min(1, (height - SeaLevel - 0.6) / 4.0));
+            }
             height += rough;
             // The top of the mountain falls away on every side.
             height -= top * Math.Min(t * t * 0.01, t * 0.45);
@@ -337,7 +386,8 @@ namespace Treadmill.Core.Routes
                         double dist = Math.Sqrt(d2);
                         // Level across the bench, then the hillside takes over.
                         double m = Smooth((dist - BenchM) / (BlendM - BenchM));
-                        double est = pe[i] + grade[i] * along + m * (crossx[i] * dx + crossz[i] * dz);
+                        double side = sideHeight != null ? SideHeight(i, dx * dirz[i] - dz * dirx[i]) : crossx[i] * dx + crossz[i] * dz;
+                        double est = pe[i] + grade[i] * along + m * side;
                         sum += est * w;
                         weights += w;
                     }
@@ -346,6 +396,20 @@ namespace Treadmill.Core.Routes
             // The thinner sets can miss the circle on a tight bend; the full set never does.
             if (weights <= 0) return level == 0 ? pe[Math.Max(0, Nearest(x, z, out nearest))] : Blend(x, z, nearest, 0);
             return sum / weights;
+        }
+
+        /// <summary>Real trails: the land's height relative to path sample i, at a distance to the right of it (negative is left).</summary>
+        double SideHeight(int i, double lateral)
+        {
+            int row = i * sideCount;
+            if (lateral <= sideAt[0]) return sideHeight[row];
+            for (int k = 1; k < sideCount; k++)
+            {
+                if (lateral > sideAt[k]) continue;
+                double t = (lateral - sideAt[k - 1]) / (sideAt[k] - sideAt[k - 1]);
+                return sideHeight[row + k - 1] + (sideHeight[row + k] - sideHeight[row + k - 1]) * t;
+            }
+            return sideHeight[row + sideCount - 1];
         }
 
         public TerrainPoint Sample(double x, double z)
@@ -471,10 +535,20 @@ namespace Treadmill.Core.Routes
 
             // Square to the path where possible, but never more than 50 degrees off the fall line.
             double h = layout.HeadingAt(atRouteM);
-            double tilt = h >= 0 ? h - Math.PI / 2 : h + Math.PI / 2;
-            tilt = Math.Max(-0.87, Math.Min(0.87, tilt));
-            upX = Math.Sin(tilt);
-            upZ = Math.Cos(tilt);
+            if (layout.FromMap)
+            {
+                // On a real coast trail the land climbs to the left of the path and the sea is to the right:
+                // the stream comes straight down across the path.
+                upX = -Math.Cos(h);
+                upZ = Math.Sin(h);
+            }
+            else
+            {
+                double tilt = h >= 0 ? h - Math.PI / 2 : h + Math.PI / 2;
+                tilt = Math.Max(-0.87, Math.Min(0.87, tilt));
+                upX = Math.Sin(tilt);
+                upZ = Math.Cos(tilt);
+            }
             sideX = upZ;
             sideZ = -upX;
 
